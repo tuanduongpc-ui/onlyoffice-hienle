@@ -1,0 +1,688 @@
+{
+ "mark": "/*sse-show-margins:v5*/",
+ "locale_version": "3",
+ "legacy_marks": [
+  "/*sse-show-margins*/",
+  "/*sse-show-margins:v2*/",
+  "/*sse-show-margins:v3*/",
+  "/*sse-show-margins:v4*/"
+ ],
+ "backup_files": [
+  "app.js",
+  "code.js",
+  "app/controller/Print.js",
+  "app/view/FileMenuPanels.js",
+  "resources/css/app.css",
+  "locale/en.json",
+  "locale/vi.json"
+ ],
+ "candidates": {
+  "controller": [
+   "app/controller/Print.js",
+   "app.js",
+   "code.js"
+  ],
+  "view": [
+   "app/view/FileMenuPanels.js",
+   "code.js",
+   "app.js"
+  ]
+ },
+ "rules": [
+  {
+   "role": "controller",
+   "id": "methods",
+   "pattern": "onHidePrintMenu\\s*:\\s*function\\s*\\(\\s*\\)\\s*\\{",
+   "template": "/*sse-show-margins:v5*/scheduleMarginsOverlay:function(){var me=this;if(me._pmTimer)clearTimeout(me._pmTimer);me._pmTimer=setTimeout(function(){me._pmTimer=null;if(!me.applyAutoCenter(false))me.updateMarginsOverlay();},0);},removeMarginsOverlay:function(){this._pmDrag=null;$('#print-margins-overlay').remove();},getEditablePageProps:function(){var panel=this.printSettings,sheet=panel.cmbSheet.getValue();if(sheet===undefined||sheet===null||!this._changedProps)return null;if(!this._changedProps[sheet]){this._changedProps[sheet]=this.getPageOptions(panel,sheet);}return this._changedProps[sheet];},getPreviewPaperSize:function(props,canvas){var setup=props.asc_getPageSetup(),w=setup.asc_getWidth(),h=setup.asc_getHeight();if(!w||!h)return null;var landscapeCanvas=canvas.clientWidth>canvas.clientHeight;if((w>h)!==landscapeCanvas){var t=w;w=h;h=t;}return{w:w,h:h};},updateMarginsOverlay:function(){if(this._pmDrag)return;var panel=this.printSettings;if(!panel||!this._isPreviewVisible||!panel.btnShowMargins||!panel.btnShowMargins.pressed||panel.$previewBox.hasClass('hidden')){this.removeMarginsOverlay();return;}var canvas=document.getElementById('print-preview-canvas'),props=this.getEditablePageProps();if(!canvas||!props||!canvas.clientWidth||!canvas.clientHeight){this.removeMarginsOverlay();return;}var paper=this.getPreviewPaperSize(props,canvas),m=props.asc_getPageMargins();if(!paper||!m){this.removeMarginsOverlay();return;}var $preview=$('#print-preview'),$ov=$('#print-margins-overlay');if(!$ov.length){$ov=$('<div id=\"print-margins-overlay\"></div>');var keys=['left','right','top','bottom','header','footer'];for(var i=0;i<keys.length;i++){var k=keys[i],cls=(k==='left'||k==='right')?'pm-v':'pm-h';if(k==='header'||k==='footer')cls+=' pm-hf';$ov.append('<div class=\"pm-line '+cls+'\" data-key=\"'+k+'\"><div class=\"pm-handle\"></div></div>');}$ov.append('<div class=\"pm-tip\" style=\"display:none;\"></div>');$preview.append($ov);$ov.on('mousedown','.pm-line',_.bind(this.onMarginDragStart,this));$ov.on('mouseenter','.pm-line',_.bind(function(e){if(!this._pmDrag)this.showMarginTip($(e.currentTarget).attr('data-key'));},this));$ov.on('mouseleave','.pm-line',_.bind(function(){if(!this._pmDrag)$('#print-margins-overlay .pm-tip').hide();},this));}$ov.css({left:canvas.offsetLeft+canvas.clientLeft,top:canvas.offsetTop+canvas.clientTop,width:canvas.clientWidth,height:canvas.clientHeight});this._pmGeom={pxPerMmX:canvas.clientWidth/paper.w,pxPerMmY:canvas.clientHeight/paper.h,paper:paper,width:canvas.clientWidth,height:canvas.clientHeight};var hf=typeof m.asc_getHeader==='function'&&typeof m.asc_setHeader==='function'&&typeof m.asc_getFooter==='function'&&typeof m.asc_setFooter==='function';$ov.find('.pm-hf').toggle(hf);this._pmHF=hf;this._pmValues={left:m.asc_getLeft()||0,right:m.asc_getRight()||0,top:m.asc_getTop()||0,bottom:m.asc_getBottom()||0,header:hf?(m.asc_getHeader()||0):0,footer:hf?(m.asc_getFooter()||0):0};this.positionMarginLines();},positionMarginLines:function(){var g=this._pmGeom,v=this._pmValues;if(!g||!v)return;var $ov=$('#print-margins-overlay');$ov.find('[data-key=left]').css('left',Math.round(v.left*g.pxPerMmX));$ov.find('[data-key=right]').css('left',Math.round(g.width-v.right*g.pxPerMmX));$ov.find('[data-key=top]').css('top',Math.round(v.top*g.pxPerMmY));$ov.find('[data-key=bottom]').css('top',Math.round(g.height-v.bottom*g.pxPerMmY));$ov.find('[data-key=header]').css('top',Math.round(v.header*g.pxPerMmY));$ov.find('[data-key=footer]').css('top',Math.round(g.height-v.footer*g.pxPerMmY));},showMarginTip:function(key){var g=this._pmGeom,v=this._pmValues;if(!g||!v)return;var names={left:this.txtMarginLeft,right:this.txtMarginRight,top:this.txtMarginTop,bottom:this.txtMarginBottom,header:this.txtMarginHeader,footer:this.txtMarginFooter};var metric=Common.Utils.Metric,val=parseFloat(metric.fnRecalcFromMM(v[key]).toFixed(2))+' '+metric.getCurrentMetricName();var $tip=$('#print-margins-overlay .pm-tip').text(names[key]+': '+val).show(),x,y;if(key==='left'||key==='right'){x=(key==='left'?v.left*g.pxPerMmX:g.width-v.right*g.pxPerMmX)+8;y=g.height/2;if(x+$tip.outerWidth()>g.width)x-=$tip.outerWidth()+16;}else{var pos={top:v.top*g.pxPerMmY,header:v.header*g.pxPerMmY,bottom:g.height-v.bottom*g.pxPerMmY,footer:g.height-v.footer*g.pxPerMmY}[key];x=g.width/2-$tip.outerWidth()/2;y=pos+8;if(y+$tip.outerHeight()>g.height)y=pos-$tip.outerHeight()-8;}$tip.css({left:Math.round(x),top:Math.round(y)});},onMarginDragStart:function(e){if(e.which!==1||!this._pmGeom)return;e.preventDefault();e.stopPropagation();var key=$(e.currentTarget).attr('data-key');this._pmDrag={key:key,startX:e.pageX,startY:e.pageY,startVal:this._pmValues[key],moved:false};$(e.currentTarget).addClass('active');this.showMarginTip(key);this._pmMove=_.bind(this.onMarginDragMove,this);this._pmUp=_.bind(this.onMarginDragEnd,this);$(document).on('mousemove',this._pmMove).on('mouseup',this._pmUp);},onMarginDragMove:function(e){var d=this._pmDrag,g=this._pmGeom,v=this._pmValues;if(!d||!g)return;var key=d.key,val;switch(key){case'left':val=d.startVal+(e.pageX-d.startX)/g.pxPerMmX;break;case'right':val=d.startVal-(e.pageX-d.startX)/g.pxPerMmX;break;case'top':case'header':val=d.startVal+(e.pageY-d.startY)/g.pxPerMmY;break;default:val=d.startVal-(e.pageY-d.startY)/g.pxPerMmY;}var maxVal;if(key==='left')maxVal=g.paper.w-v.right-10;else if(key==='right')maxVal=g.paper.w-v.left-10;else if(key==='top')maxVal=g.paper.h-v.bottom-10;else if(key==='bottom')maxVal=g.paper.h-v.top-10;else maxVal=g.paper.h/2-5;val=Math.max(0,Math.min(maxVal,val));val=Math.round(val*10)/10;if(val!==v[key]){d.moved=true;v[key]=val;this.positionMarginLines();this.showMarginTip(key);}},onMarginDragEnd:function(){$(document).off('mousemove',this._pmMove).off('mouseup',this._pmUp);var d=this._pmDrag;this._pmDrag=null;$('#print-margins-overlay .pm-line').removeClass('active');$('#print-margins-overlay .pm-tip').hide();if(d&&d.moved){this.applyOverlayMargins();}},applyOverlayMargins:function(){var panel=this.printSettings,props=this.getEditablePageProps(),v=this._pmValues;if(!props||!v)return;var sheet=panel.cmbSheet.getValue(),m=props.asc_getPageMargins();if(!m){m=new Asc.asc_CPageMargins();props.asc_setPageMargins(m);}m.asc_setLeft(v.left);m.asc_setRight(v.right);m.asc_setTop(v.top);m.asc_setBottom(v.bottom);if(this._pmHF){m.asc_setHeader(v.header);m.asc_setFooter(v.footer);}this._margins[sheet]=m;Common.localStorage.setItem(\"sse-pgmargins-top\",v.top);Common.localStorage.setItem(\"sse-pgmargins-left\",v.left);Common.localStorage.setItem(\"sse-pgmargins-bottom\",v.bottom);Common.localStorage.setItem(\"sse-pgmargins-right\",v.right);Common.NotificationCenter.trigger('margins:update',m,panel);this.setMargins(panel,m);this.updatePreview();},applyAutoCenter:function(force){var panel=this.printSettings;if(!panel||!panel.btnCenterH)return false;var props=this.getEditablePageProps();if(!props||typeof props.asc_setHorizontalCentered!=='function')return false;var h=!!panel.btnCenterH.pressed,v=!!panel.btnCenterV.pressed,ch=false;if((force||h)&&!!props.asc_getHorizontalCentered()!==h){props.asc_setHorizontalCentered(h);ch=true;}if((force||v)&&!!props.asc_getVerticalCentered()!==v){props.asc_setVerticalCentered(v);ch=true;}if(ch)this.updatePreview();return ch;},onCenterClick:function(key,btn){Common.localStorage.setBool(key,btn.pressed);this.applyAutoCenter(true);},installVndLibrary:function(){try{var KEY='cell-custom-functions-library',NAME='VND (HienLe)',CODE=\"(function () {\\n    /**\\n     * Đọc số tiền thành chữ tiếng Việt. VD: =VND(1250000) → \\\"Một triệu, hai trăm năm mươi nghìn đồng./.\\\"\\n     * @customfunction\\n     * @param {number} so Số tiền cần đọc.\\n     * @returns {string} Số tiền bằng chữ.\\n     */\\n    function VND(so) {\\n        var CHU_SO = [\\\"không\\\", \\\"một\\\", \\\"hai\\\", \\\"ba\\\", \\\"bốn\\\", \\\"năm\\\", \\\"sáu\\\", \\\"bảy\\\", \\\"tám\\\", \\\"chín\\\"];\\n        var HANG = [\\\"\\\", \\\" nghìn\\\", \\\" triệu\\\"];\\n\\n        function docNhom(n, dayDu) {\\n            var tram = Math.floor(n / 100), chuc = Math.floor(n % 100 / 10), dv = n % 10, kq = [];\\n            if (dayDu || tram > 0) kq.push(CHU_SO[tram] + \\\" trăm\\\");\\n            if (chuc === 0) {\\n                if (dv > 0 && (dayDu || tram > 0)) kq.push(\\\"linh\\\");\\n            } else if (chuc === 1) {\\n                kq.push(\\\"mười\\\");\\n            } else {\\n                kq.push(CHU_SO[chuc] + \\\" mươi\\\");\\n            }\\n            if (dv > 0) {\\n                if (dv === 1 && chuc >= 2) kq.push(\\\"mốt\\\");\\n                else if (dv === 5 && chuc >= 1) kq.push(\\\"lăm\\\");\\n                else kq.push(CHU_SO[dv]);\\n            }\\n            return kq.join(\\\" \\\");\\n        }\\n\\n        function docSoNguyen(n) {\\n            if (n === 0) return \\\"không\\\";\\n            var nhom = [];\\n            while (n > 0) { nhom.push(n % 1000); n = Math.floor(n / 1000); }\\n            var kq = [];\\n            for (var i = nhom.length - 1; i >= 0; i--) {\\n                if (nhom[i] === 0) {\\n                    // nhom ty = 0 nhung co nghin ty tro len: van them chu \\\"ty\\\"\\n                    if (i % 3 === 0 && i > 0 && kq.length > 0 && !/tỷ$/.test(kq[kq.length - 1])) kq[kq.length - 1] += \\\" tỷ\\\";\\n                    continue;\\n                }\\n                var hang = (i % 3 === 0 && i > 0) ? \\\" tỷ\\\" : HANG[i % 3];\\n                kq.push(docNhom(nhom[i], i < nhom.length - 1) + hang);\\n            }\\n            // ngan cach cac hang (ty, trieu, nghin...) bang dau phay\\n            return kq.join(\\\", \\\").replace(/\\\\s+/g, \\\" \\\").trim();\\n        }\\n\\n        if (so === null || so === undefined || so === \\\"\\\") return \\\"\\\";\\n        var x = Number(String(so).replace(/[\\\\s.,](?=\\\\d{3}(\\\\D|$))/g, \\\"\\\"));\\n        if (isNaN(x)) return \\\"Không phải số\\\";\\n        var am = x < 0;\\n        x = Math.abs(x);\\n        var parts = x.toFixed(2).split(\\\".\\\");\\n        var chu = docSoNguyen(Number(parts[0]));\\n        var le = parts[1].replace(/0+$/, \\\"\\\");\\n        if (le.length > 0) {\\n            chu += \\\" phẩy \\\" + (le.charAt(0) === \\\"0\\\" ? \\\"không \\\" + CHU_SO[Number(le.charAt(1))] : docSoNguyen(Number(le)));\\n        }\\n        if (am) chu = \\\"âm \\\" + chu;\\n        chu += \\\" đồng./.\\\";\\n        return chu.charAt(0).toUpperCase() + chu.slice(1);\\n    }\\n\\n    Api.AddCustomFunction(VND);\\n})();\\n\";var raw=window.localStorage.getItem(KEY),obj=null;try{obj=raw?JSON.parse(raw):null}catch(e){obj=null}if(!obj||!obj.macrosArray)obj={macrosArray:[]};var arr=obj.macrosArray,found=false;for(var i=0;i<arr.length;i++){if(arr[i]&&arr[i].name===NAME){if(found){arr.splice(i,1);i--;continue;}found=true;if(arr[i].value===CODE)continue;arr[i].value=CODE;}}if(!found)arr.push({name:NAME,value:CODE});window.localStorage.setItem(KEY,JSON.stringify(obj));}catch(e){}},installViewModeButtons:function(){var me=this,tries=0;(function t(){var $z=$('#status-zoom-box');if(!$z.length||!me.api){if(++tries<60)setTimeout(t,500);return;}if($('#hl-viewmode-box').length)return;if(typeof me.api.asc_SetSheetViewType!=='function')return;var vi=(Common.Locale&&Common.Locale.getCurrentLanguage&&Common.Locale.getCurrentLanguage()||'').indexOf('vi')===0;var E=Asc.c_oAscESheetViewType||{normal:0,pageBreakPreview:1};var ic={n:'<svg width=\"18\" height=\"18\" viewBox=\"0 0 18 18\"><rect x=\"2.5\" y=\"3.5\" width=\"13\" height=\"11\" fill=\"none\" stroke=\"currentColor\"/><path d=\"M2.5 7.5h13M2.5 11h13M7 3.5v11M11.5 3.5v11\" stroke=\"currentColor\" fill=\"none\"/></svg>',l:'<svg width=\"18\" height=\"18\" viewBox=\"0 0 18 18\"><rect x=\"3.5\" y=\"2.5\" width=\"11\" height=\"13\" fill=\"none\" stroke=\"currentColor\"/><path d=\"M5.5 5.5h7M5.5 8h7M5.5 10.5h7M5.5 13h4\" stroke=\"currentColor\" fill=\"none\"/></svg>',b:'<svg width=\"18\" height=\"18\" viewBox=\"0 0 18 18\"><rect x=\"2.5\" y=\"2.5\" width=\"13\" height=\"13\" fill=\"none\" stroke=\"currentColor\"/><path d=\"M9 2.5v13M2.5 9h13\" stroke=\"#2e75d6\" stroke-width=\"1.6\" stroke-dasharray=\"2 1.5\" fill=\"none\"/></svg>'};var T=vi?['Bình thường','Bố cục trang (xem trang in)','Xem trước ngắt trang']:['Normal','Page Layout (print preview)','Page Break Preview'];var $b=$('<div id=\"hl-viewmode-box\" style=\"display:inline-flex;align-items:center;margin:0 8px 0 4px\"><button type=\"button\" class=\"btn small btn-toolbar hl-vm\" data-vm=\"n\" title=\"'+T[0]+'\">'+ic.n+'</button><button type=\"button\" class=\"btn small btn-toolbar hl-vm\" data-vm=\"l\" title=\"'+T[1]+'\">'+ic.l+'</button><button type=\"button\" class=\"btn small btn-toolbar hl-vm\" data-vm=\"b\" title=\"'+T[2]+'\">'+ic.b+'</button></div>');var $sep=$z.children('.separator').first();if($sep.length)$sep.after($b);else $z.prepend($b);try{var sb=SSE.getController('Statusbar');sb&&sb.statusbar&&sb.statusbar.onTabInvisible&&0;}catch(e){}setTimeout(function(){try{$(window).trigger('resize');Common.NotificationCenter.trigger('layout:changed','status');}catch(e){}},0);$b.on('click','.hl-vm',function(){var k=$(this).attr('data-vm');if(k==='l'){SSE.getController('LeftMenu').leftMenu.showMenu('file:printpreview');return;}me.api.asc_SetSheetViewType(k==='b'?E.pageBreakPreview:E.normal);setTimeout(_.bind(me.updateViewModeButtons,me),50);});me.updateViewModeButtons();})();},updateViewModeButtons:function(){try{if(!this.api||typeof this.api.asc_GetSheetViewType!=='function')return;var E=Asc.c_oAscESheetViewType||{normal:0,pageBreakPreview:1};var v=this.api.asc_GetSheetViewType(this.api.asc_getActiveWorksheetIndex());$('#hl-viewmode-box .hl-vm[data-vm=n]').toggleClass('active',v===E.normal);$('#hl-viewmode-box .hl-vm[data-vm=b]').toggleClass('active',v===E.pageBreakPreview);}catch(e){}},refreshVndLibrary:function(){var me=this;setTimeout(function(){try{var v=window.localStorage.getItem('cell-custom-functions-library');if(v&&me.api&&typeof me.api.pluginMethod_SetCustomFunctions==='function')me.api.pluginMethod_SetCustomFunctions(v);}catch(e){}},300);},onHidePrintMenu:function(){this.removeMarginsOverlay();"
+  },
+  {
+   "role": "controller",
+   "id": "callback",
+   "pattern": "(this\\.api\\.asc_registerCallback\\(\\s*['\\\"]asc_onPrintPreviewPageChanged['\\\"]\\s*,\\s*_\\.bind\\(\\s*this\\.onApiChangePreviewPage\\s*,\\s*this\\s*\\)\\s*\\))(\\s*[;,])",
+   "template": "{{1}}{{2}}this.api.asc_registerCallback('asc_onPrintPreviewPageChanged',_.bind(this.scheduleMarginsOverlay,this)){{2}}this.installVndLibrary(){{2}}this.api.asc_registerCallback('asc_onDocumentContentReady',_.bind(this.refreshVndLibrary,this)){{2}}this.api.asc_registerCallback('asc_onDocumentContentReady',_.bind(this.installViewModeButtons,this)){{2}}this.api.asc_registerCallback('asc_updateSheetViewType',_.bind(this.updateViewModeButtons,this)){{2}}this.api.asc_registerCallback('asc_onActiveSheetChanged',_.bind(this.updateViewModeButtons,this)){{2}}"
+  },
+  {
+   "role": "controller",
+   "id": "click",
+   "pattern": "(this\\.printSettings\\.btnZoomToPage\\.updateHint\\(\\s*this\\.txtZoomToPage\\s*\\))(\\s*[;,])",
+   "template": "{{1}}{{2}}this.printSettings.btnShowMargins&&this.printSettings.btnShowMargins.on('click',_.bind(function(b){Common.localStorage.setBool('sse-print-show-margins',b.pressed);this.updateMarginsOverlay()},this)){{2}}this.printSettings.btnCenterH&&this.printSettings.btnCenterH.on('click',_.bind(this.onCenterClick,this,'sse-print-center-h')){{2}}this.printSettings.btnCenterV&&this.printSettings.btnCenterV.on('click',_.bind(this.onCenterClick,this,'sse-print-center-v')){{2}}"
+  },
+  {
+   "role": "controller",
+   "id": "strings",
+   "pattern": "txtZoomToPage\\s*:",
+   "template": "txtMarginLeft:'Left',txtMarginRight:'Right',txtMarginTop:'Top',txtMarginBottom:'Bottom',txtMarginHeader:'Header',txtMarginFooter:'Footer',{{0}}"
+  },
+  {
+   "role": "view",
+   "id": "template",
+   "pattern": "(['\\\"])<div id=\\\"print-zoom-to-page\\\"></div>\\1\\s*,",
+   "template": "{{1}}<div id=\"print-center-h\" class=\"print-center-btn\"></div>{{1}},{{1}}<div id=\"print-center-v\" class=\"print-center-btn\"></div>{{1}},{{1}}<div id=\"print-show-margins\"></div>{{1}},{{0}}"
+  },
+  {
+   "role": "view",
+   "id": "button",
+   "pattern": "this\\.countOfPages\\s*=\\s*([\\w$]+)\\.findById\\(",
+   "template": "this.btnShowMargins=new Common.UI.Button({parentEl:{{1}}.findById('#print-show-margins'),cls:'btn-toolbar',caption:this.txtShowMargins,dataHint:'2',dataHintDirection:'top',enableToggle:true,pressed:Common.localStorage.getBool('sse-print-show-margins',true)}),this.btnCenterH=new Common.UI.Button({parentEl:{{1}}.findById('#print-center-h'),cls:'btn-toolbar',caption:this.txtCenterH,enableToggle:true,pressed:Common.localStorage.getBool('sse-print-center-h',true)}),this.btnCenterV=new Common.UI.Button({parentEl:{{1}}.findById('#print-center-v'),cls:'btn-toolbar',caption:this.txtCenterV,enableToggle:true,pressed:Common.localStorage.getBool('sse-print-center-v',false)}),{{0}}"
+  },
+  {
+   "role": "view",
+   "id": "vstrings",
+   "pattern": "txtEmptyTable\\s*:",
+   "template": "txtShowMargins:'Show margins',txtCenterH:'Center horizontally',txtCenterV:'Center vertically',{{0}}"
+  }
+ ],
+ "css": "/*sse-show-margins*/#panel-print #print-navigation #print-show-margins{margin-left:auto;margin-right:6px}#panel-print #print-navigation #print-zoom-to-page{margin-left:0}#panel-print #print-preview{position:relative}#print-margins-overlay{position:absolute;pointer-events:none;z-index:2}#print-margins-overlay .pm-line{position:absolute;pointer-events:auto}#print-margins-overlay .pm-line:after{content:'';position:absolute;border:0 dashed #4a4a4a}#print-margins-overlay .pm-line.pm-v{top:0;bottom:0;width:9px;margin-left:-4px;cursor:col-resize}#print-margins-overlay .pm-line.pm-v:after{left:4px;top:0;bottom:0;border-left-width:1px}#print-margins-overlay .pm-line.pm-h{left:0;right:0;height:9px;margin-top:-4px;cursor:row-resize}#print-margins-overlay .pm-line.pm-h:after{top:4px;left:0;right:0;border-top-width:1px}#print-margins-overlay .pm-line.pm-hf:after{border-color:#9a9a9a}#print-margins-overlay .pm-line:hover:after,#print-margins-overlay .pm-line.active:after{border-color:#1e6fd9;border-style:solid}#print-margins-overlay .pm-handle{position:absolute;width:7px;height:7px;background:#3a3a3a}#print-margins-overlay .pm-v .pm-handle{left:1px;top:-9px}#print-margins-overlay .pm-h .pm-handle{top:1px;right:-9px}#print-margins-overlay .pm-hf .pm-handle{background:#8a8a8a}#print-margins-overlay .pm-tip{position:absolute;padding:2px 6px;font-size:11px;white-space:nowrap;color:#fff;background:rgba(0,0,0,.75);border-radius:2px;pointer-events:none}#hl-viewmode-box .hl-vm{display:inline-flex;align-items:center;justify-content:center;width:26px;height:22px;padding:0;color:inherit}#hl-viewmode-box .hl-vm svg{display:block}#hl-viewmode-box .hl-vm.active{background-color:rgba(0,0,0,.12)}#panel-print #print-navigation #print-center-h{margin-left:auto;margin-right:4px}#panel-print #print-navigation #print-center-v{margin-right:4px}#panel-print #print-navigation #print-show-margins{margin-left:0}",
+ "strings": {
+  "vi": {
+   "SSE.Views.PrintWithPreview.txtShowMargins": "Hiện lề",
+   "SSE.Controllers.Print.txtMarginLeft": "Lề trái",
+   "SSE.Controllers.Print.txtMarginRight": "Lề phải",
+   "SSE.Controllers.Print.txtMarginTop": "Lề trên",
+   "SSE.Controllers.Print.txtMarginBottom": "Lề dưới",
+   "SSE.Controllers.Print.txtMarginHeader": "Đầu trang",
+   "SSE.Controllers.Print.txtMarginFooter": "Chân trang",
+   "SSE.Controllers.Print.textFirstCol": "Cột đầu tiên",
+   "SSE.Controllers.Print.textFirstRow": "Hàng đầu tiên",
+   "SSE.Controllers.Print.textFrozenCols": "Các cột cố định",
+   "SSE.Controllers.Print.textFrozenRows": "Các hàng cố định",
+   "SSE.Controllers.Print.textInvalidRange": "LỖI! Vùng ô không hợp lệ",
+   "SSE.Controllers.Print.textNoRepeat": "Không lặp lại",
+   "SSE.Controllers.Print.textRepeat": "Lặp lại...",
+   "SSE.Controllers.Print.textSelectRange": "Chọn vùng",
+   "SSE.Controllers.Print.txtCustom": "Tùy chỉnh",
+   "SSE.Controllers.Print.txtZoomToPage": "Vừa trang",
+   "SSE.Views.PageMarginsDialog.textBottom": "Dưới",
+   "SSE.Views.PageMarginsDialog.textCenter": "Căn giữa trang",
+   "SSE.Views.PageMarginsDialog.textHor": "Theo chiều ngang",
+   "SSE.Views.PageMarginsDialog.textLeft": "Trái",
+   "SSE.Views.PageMarginsDialog.textRight": "Phải",
+   "SSE.Views.PageMarginsDialog.textTitle": "Lề trang",
+   "SSE.Views.PageMarginsDialog.textTop": "Trên",
+   "SSE.Views.PageMarginsDialog.textVert": "Theo chiều dọc",
+   "SSE.Views.PageMarginsDialog.textWarning": "Cảnh báo",
+   "SSE.Views.PageMarginsDialog.warnCheckMargings": "Lề không hợp lệ",
+   "SSE.Views.PrintSettings.btnDownload": "Lưu & Tải về",
+   "SSE.Views.PrintSettings.btnExport": "Lưu & Xuất",
+   "SSE.Views.PrintSettings.strPrintTitles": "Tiêu đề in",
+   "SSE.Views.PrintSettings.strShow": "Hiển thị",
+   "SSE.Views.PrintSettings.textActiveSheets": "Trang tính đang mở",
+   "SSE.Views.PrintSettings.textCustom": "Tùy chỉnh",
+   "SSE.Views.PrintSettings.textCustomOptions": "Tùy chọn khác",
+   "SSE.Views.PrintSettings.textIgnore": "Bỏ qua vùng in",
+   "SSE.Views.PrintSettings.textMarginsNarrow": "Hẹp",
+   "SSE.Views.PrintSettings.textMarginsNormal": "Thường",
+   "SSE.Views.PrintSettings.textMarginsWide": "Rộng",
+   "SSE.Views.PrintSettings.textPages": "Trang:",
+   "SSE.Views.PrintSettings.textRange": "Vùng",
+   "SSE.Views.PrintSettings.textRepeat": "Lặp lại...",
+   "SSE.Views.PrintSettings.textRepeatLeft": "Lặp lại cột bên trái",
+   "SSE.Views.PrintSettings.textRepeatTop": "Lặp lại hàng trên cùng",
+   "SSE.Views.PrintSettings.textShowGrid": "Hiện đường lưới",
+   "SSE.Views.PrintSettings.textShowHeadings": "Hiện tiêu đề hàng và cột",
+   "SSE.Views.PrintSettings.textTitlePDF": "Thiết lập PDF",
+   "SSE.Views.PrintSettings.textTo": "đến",
+   "SSE.Views.PrintSettings.txtMarginsLast": "Tùy chỉnh gần nhất",
+   "SSE.Views.PrintWithPreview.txtActiveSheets": "Trang tính đang mở",
+   "SSE.Views.PrintWithPreview.txtActualSize": "Kích thước thật",
+   "SSE.Views.PrintWithPreview.txtAllSheets": "Tất cả trang tính",
+   "SSE.Views.PrintWithPreview.txtApplyToAllSheets": "Áp dụng cho mọi trang tính",
+   "SSE.Views.PrintWithPreview.txtAuto": "Tự động",
+   "SSE.Views.PrintWithPreview.txtBlackAndWhitePrinting": "In đen trắng",
+   "SSE.Views.PrintWithPreview.txtBothSides": "In hai mặt",
+   "SSE.Views.PrintWithPreview.txtBothSidesLongDesc": "Lật trang theo cạnh dài",
+   "SSE.Views.PrintWithPreview.txtBothSidesShortDesc": "Lật trang theo cạnh ngắn",
+   "SSE.Views.PrintWithPreview.txtBottom": "Dưới",
+   "SSE.Views.PrintWithPreview.txtColorPrinting": "In màu",
+   "SSE.Views.PrintWithPreview.txtCurrentSheet": "Trang tính hiện tại",
+   "SSE.Views.PrintWithPreview.txtCustom": "Tùy chỉnh",
+   "SSE.Views.PrintWithPreview.txtCustomOptions": "Tùy chọn khác",
+   "SSE.Views.PrintWithPreview.txtEmptyTable": "Không có gì để in vì bảng đang trống",
+   "SSE.Views.PrintWithPreview.txtFirstPageNumber": "Số trang đầu tiên:",
+   "SSE.Views.PrintWithPreview.txtFitCols": "Vừa mọi cột trên một trang",
+   "SSE.Views.PrintWithPreview.txtFitPage": "Vừa cả trang tính trên một trang",
+   "SSE.Views.PrintWithPreview.txtFitRows": "Vừa mọi hàng trên một trang",
+   "SSE.Views.PrintWithPreview.txtGridlinesAndHeadings": "Đường lưới và tiêu đề",
+   "SSE.Views.PrintWithPreview.txtHeaderFooterSettings": "Thiết lập đầu trang/chân trang",
+   "SSE.Views.PrintWithPreview.txtIgnore": "Bỏ qua vùng in",
+   "SSE.Views.PrintWithPreview.txtLandscape": "Ngang",
+   "SSE.Views.PrintWithPreview.txtLeft": "Trái",
+   "SSE.Views.PrintWithPreview.txtMargins": "Lề",
+   "SSE.Views.PrintWithPreview.txtMarginsLast": "Tùy chỉnh gần nhất",
+   "SSE.Views.PrintWithPreview.txtMarginsNarrow": "Hẹp",
+   "SSE.Views.PrintWithPreview.txtMarginsNormal": "Thường",
+   "SSE.Views.PrintWithPreview.txtMarginsWide": "Rộng",
+   "SSE.Views.PrintWithPreview.txtOf": "/ {0}",
+   "SSE.Views.PrintWithPreview.txtOneSide": "In một mặt",
+   "SSE.Views.PrintWithPreview.txtOneSideDesc": "Chỉ in một mặt giấy",
+   "SSE.Views.PrintWithPreview.txtPage": "Trang",
+   "SSE.Views.PrintWithPreview.txtPageNumInvalid": "Số trang không hợp lệ",
+   "SSE.Views.PrintWithPreview.txtPageOrientation": "Hướng giấy",
+   "SSE.Views.PrintWithPreview.txtPages": "Trang:",
+   "SSE.Views.PrintWithPreview.txtPageSize": "Khổ giấy",
+   "SSE.Views.PrintWithPreview.txtPortrait": "Dọc",
+   "SSE.Views.PrintWithPreview.txtPrint": "In",
+   "SSE.Views.PrintWithPreview.txtPrinter": "Máy in",
+   "SSE.Views.PrintWithPreview.txtPrinterNotSelected": "Chưa chọn máy in",
+   "SSE.Views.PrintWithPreview.txtPrintersNotFound": "Không tìm thấy máy in",
+   "SSE.Views.PrintWithPreview.txtPrintGrid": "In đường lưới",
+   "SSE.Views.PrintWithPreview.txtPrintHeadings": "In tiêu đề hàng và cột",
+   "SSE.Views.PrintWithPreview.txtPrintRange": "Phạm vi in",
+   "SSE.Views.PrintWithPreview.txtPrintSides": "Số mặt in",
+   "SSE.Views.PrintWithPreview.txtPrintTitles": "Tiêu đề in",
+   "SSE.Views.PrintWithPreview.txtPrintToPDF": "In ra PDF",
+   "SSE.Views.PrintWithPreview.txtPrintUsingSystemDialog": "In bằng hộp thoại của hệ thống",
+   "SSE.Views.PrintWithPreview.txtRepeat": "Lặp lại...",
+   "SSE.Views.PrintWithPreview.txtRepeatColumnsAtLeft": "Lặp lại cột bên trái",
+   "SSE.Views.PrintWithPreview.txtRepeatRowsAtTop": "Lặp lại hàng trên cùng",
+   "SSE.Views.PrintWithPreview.txtRight": "Phải",
+   "SSE.Views.PrintWithPreview.txtSave": "Lưu",
+   "SSE.Views.PrintWithPreview.txtScaling": "Tỷ lệ",
+   "SSE.Views.PrintWithPreview.txtSelection": "Vùng đang chọn",
+   "SSE.Views.PrintWithPreview.txtSettingsOfSheet": "Thiết lập của trang tính",
+   "SSE.Views.PrintWithPreview.txtSheet": "Trang tính: {0}",
+   "SSE.Views.PrintWithPreview.txtTo": "đến",
+   "SSE.Views.PrintWithPreview.txtTop": "Trên",
+   "SSE.Views.PrintWithPreview.txtWaitingForPrinters": "Đang chờ máy in",
+   "SSE.Views.PrintWithPreview.txtCenterH": "Giữa ngang",
+   "SSE.Views.PrintWithPreview.txtCenterV": "Giữa dọc"
+  },
+  "en": {
+   "SSE.Views.PrintWithPreview.txtShowMargins": "Show margins",
+   "SSE.Controllers.Print.txtMarginLeft": "Left",
+   "SSE.Controllers.Print.txtMarginRight": "Right",
+   "SSE.Controllers.Print.txtMarginTop": "Top",
+   "SSE.Controllers.Print.txtMarginBottom": "Bottom",
+   "SSE.Controllers.Print.txtMarginHeader": "Header",
+   "SSE.Controllers.Print.txtMarginFooter": "Footer",
+   "SSE.Views.PrintWithPreview.txtCenterH": "Center horizontally",
+   "SSE.Views.PrintWithPreview.txtCenterV": "Center vertically"
+  }
+ },
+ "strings_kv": {
+  "vi": [
+   [
+    "\"SSE.Views.PrintWithPreview.txtShowMargins\"",
+    "\"SSE.Views.PrintWithPreview.txtShowMargins\":\"Hiện lề\""
+   ],
+   [
+    "\"SSE.Controllers.Print.txtMarginLeft\"",
+    "\"SSE.Controllers.Print.txtMarginLeft\":\"Lề trái\""
+   ],
+   [
+    "\"SSE.Controllers.Print.txtMarginRight\"",
+    "\"SSE.Controllers.Print.txtMarginRight\":\"Lề phải\""
+   ],
+   [
+    "\"SSE.Controllers.Print.txtMarginTop\"",
+    "\"SSE.Controllers.Print.txtMarginTop\":\"Lề trên\""
+   ],
+   [
+    "\"SSE.Controllers.Print.txtMarginBottom\"",
+    "\"SSE.Controllers.Print.txtMarginBottom\":\"Lề dưới\""
+   ],
+   [
+    "\"SSE.Controllers.Print.txtMarginHeader\"",
+    "\"SSE.Controllers.Print.txtMarginHeader\":\"Đầu trang\""
+   ],
+   [
+    "\"SSE.Controllers.Print.txtMarginFooter\"",
+    "\"SSE.Controllers.Print.txtMarginFooter\":\"Chân trang\""
+   ],
+   [
+    "\"SSE.Controllers.Print.textFirstCol\"",
+    "\"SSE.Controllers.Print.textFirstCol\":\"Cột đầu tiên\""
+   ],
+   [
+    "\"SSE.Controllers.Print.textFirstRow\"",
+    "\"SSE.Controllers.Print.textFirstRow\":\"Hàng đầu tiên\""
+   ],
+   [
+    "\"SSE.Controllers.Print.textFrozenCols\"",
+    "\"SSE.Controllers.Print.textFrozenCols\":\"Các cột cố định\""
+   ],
+   [
+    "\"SSE.Controllers.Print.textFrozenRows\"",
+    "\"SSE.Controllers.Print.textFrozenRows\":\"Các hàng cố định\""
+   ],
+   [
+    "\"SSE.Controllers.Print.textInvalidRange\"",
+    "\"SSE.Controllers.Print.textInvalidRange\":\"LỖI! Vùng ô không hợp lệ\""
+   ],
+   [
+    "\"SSE.Controllers.Print.textNoRepeat\"",
+    "\"SSE.Controllers.Print.textNoRepeat\":\"Không lặp lại\""
+   ],
+   [
+    "\"SSE.Controllers.Print.textRepeat\"",
+    "\"SSE.Controllers.Print.textRepeat\":\"Lặp lại...\""
+   ],
+   [
+    "\"SSE.Controllers.Print.textSelectRange\"",
+    "\"SSE.Controllers.Print.textSelectRange\":\"Chọn vùng\""
+   ],
+   [
+    "\"SSE.Controllers.Print.txtCustom\"",
+    "\"SSE.Controllers.Print.txtCustom\":\"Tùy chỉnh\""
+   ],
+   [
+    "\"SSE.Controllers.Print.txtZoomToPage\"",
+    "\"SSE.Controllers.Print.txtZoomToPage\":\"Vừa trang\""
+   ],
+   [
+    "\"SSE.Views.PageMarginsDialog.textBottom\"",
+    "\"SSE.Views.PageMarginsDialog.textBottom\":\"Dưới\""
+   ],
+   [
+    "\"SSE.Views.PageMarginsDialog.textCenter\"",
+    "\"SSE.Views.PageMarginsDialog.textCenter\":\"Căn giữa trang\""
+   ],
+   [
+    "\"SSE.Views.PageMarginsDialog.textHor\"",
+    "\"SSE.Views.PageMarginsDialog.textHor\":\"Theo chiều ngang\""
+   ],
+   [
+    "\"SSE.Views.PageMarginsDialog.textLeft\"",
+    "\"SSE.Views.PageMarginsDialog.textLeft\":\"Trái\""
+   ],
+   [
+    "\"SSE.Views.PageMarginsDialog.textRight\"",
+    "\"SSE.Views.PageMarginsDialog.textRight\":\"Phải\""
+   ],
+   [
+    "\"SSE.Views.PageMarginsDialog.textTitle\"",
+    "\"SSE.Views.PageMarginsDialog.textTitle\":\"Lề trang\""
+   ],
+   [
+    "\"SSE.Views.PageMarginsDialog.textTop\"",
+    "\"SSE.Views.PageMarginsDialog.textTop\":\"Trên\""
+   ],
+   [
+    "\"SSE.Views.PageMarginsDialog.textVert\"",
+    "\"SSE.Views.PageMarginsDialog.textVert\":\"Theo chiều dọc\""
+   ],
+   [
+    "\"SSE.Views.PageMarginsDialog.textWarning\"",
+    "\"SSE.Views.PageMarginsDialog.textWarning\":\"Cảnh báo\""
+   ],
+   [
+    "\"SSE.Views.PageMarginsDialog.warnCheckMargings\"",
+    "\"SSE.Views.PageMarginsDialog.warnCheckMargings\":\"Lề không hợp lệ\""
+   ],
+   [
+    "\"SSE.Views.PrintSettings.btnDownload\"",
+    "\"SSE.Views.PrintSettings.btnDownload\":\"Lưu & Tải về\""
+   ],
+   [
+    "\"SSE.Views.PrintSettings.btnExport\"",
+    "\"SSE.Views.PrintSettings.btnExport\":\"Lưu & Xuất\""
+   ],
+   [
+    "\"SSE.Views.PrintSettings.strPrintTitles\"",
+    "\"SSE.Views.PrintSettings.strPrintTitles\":\"Tiêu đề in\""
+   ],
+   [
+    "\"SSE.Views.PrintSettings.strShow\"",
+    "\"SSE.Views.PrintSettings.strShow\":\"Hiển thị\""
+   ],
+   [
+    "\"SSE.Views.PrintSettings.textActiveSheets\"",
+    "\"SSE.Views.PrintSettings.textActiveSheets\":\"Trang tính đang mở\""
+   ],
+   [
+    "\"SSE.Views.PrintSettings.textCustom\"",
+    "\"SSE.Views.PrintSettings.textCustom\":\"Tùy chỉnh\""
+   ],
+   [
+    "\"SSE.Views.PrintSettings.textCustomOptions\"",
+    "\"SSE.Views.PrintSettings.textCustomOptions\":\"Tùy chọn khác\""
+   ],
+   [
+    "\"SSE.Views.PrintSettings.textIgnore\"",
+    "\"SSE.Views.PrintSettings.textIgnore\":\"Bỏ qua vùng in\""
+   ],
+   [
+    "\"SSE.Views.PrintSettings.textMarginsNarrow\"",
+    "\"SSE.Views.PrintSettings.textMarginsNarrow\":\"Hẹp\""
+   ],
+   [
+    "\"SSE.Views.PrintSettings.textMarginsNormal\"",
+    "\"SSE.Views.PrintSettings.textMarginsNormal\":\"Thường\""
+   ],
+   [
+    "\"SSE.Views.PrintSettings.textMarginsWide\"",
+    "\"SSE.Views.PrintSettings.textMarginsWide\":\"Rộng\""
+   ],
+   [
+    "\"SSE.Views.PrintSettings.textPages\"",
+    "\"SSE.Views.PrintSettings.textPages\":\"Trang:\""
+   ],
+   [
+    "\"SSE.Views.PrintSettings.textRange\"",
+    "\"SSE.Views.PrintSettings.textRange\":\"Vùng\""
+   ],
+   [
+    "\"SSE.Views.PrintSettings.textRepeat\"",
+    "\"SSE.Views.PrintSettings.textRepeat\":\"Lặp lại...\""
+   ],
+   [
+    "\"SSE.Views.PrintSettings.textRepeatLeft\"",
+    "\"SSE.Views.PrintSettings.textRepeatLeft\":\"Lặp lại cột bên trái\""
+   ],
+   [
+    "\"SSE.Views.PrintSettings.textRepeatTop\"",
+    "\"SSE.Views.PrintSettings.textRepeatTop\":\"Lặp lại hàng trên cùng\""
+   ],
+   [
+    "\"SSE.Views.PrintSettings.textShowGrid\"",
+    "\"SSE.Views.PrintSettings.textShowGrid\":\"Hiện đường lưới\""
+   ],
+   [
+    "\"SSE.Views.PrintSettings.textShowHeadings\"",
+    "\"SSE.Views.PrintSettings.textShowHeadings\":\"Hiện tiêu đề hàng và cột\""
+   ],
+   [
+    "\"SSE.Views.PrintSettings.textTitlePDF\"",
+    "\"SSE.Views.PrintSettings.textTitlePDF\":\"Thiết lập PDF\""
+   ],
+   [
+    "\"SSE.Views.PrintSettings.textTo\"",
+    "\"SSE.Views.PrintSettings.textTo\":\"đến\""
+   ],
+   [
+    "\"SSE.Views.PrintSettings.txtMarginsLast\"",
+    "\"SSE.Views.PrintSettings.txtMarginsLast\":\"Tùy chỉnh gần nhất\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtActiveSheets\"",
+    "\"SSE.Views.PrintWithPreview.txtActiveSheets\":\"Trang tính đang mở\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtActualSize\"",
+    "\"SSE.Views.PrintWithPreview.txtActualSize\":\"Kích thước thật\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtAllSheets\"",
+    "\"SSE.Views.PrintWithPreview.txtAllSheets\":\"Tất cả trang tính\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtApplyToAllSheets\"",
+    "\"SSE.Views.PrintWithPreview.txtApplyToAllSheets\":\"Áp dụng cho mọi trang tính\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtAuto\"",
+    "\"SSE.Views.PrintWithPreview.txtAuto\":\"Tự động\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtBlackAndWhitePrinting\"",
+    "\"SSE.Views.PrintWithPreview.txtBlackAndWhitePrinting\":\"In đen trắng\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtBothSides\"",
+    "\"SSE.Views.PrintWithPreview.txtBothSides\":\"In hai mặt\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtBothSidesLongDesc\"",
+    "\"SSE.Views.PrintWithPreview.txtBothSidesLongDesc\":\"Lật trang theo cạnh dài\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtBothSidesShortDesc\"",
+    "\"SSE.Views.PrintWithPreview.txtBothSidesShortDesc\":\"Lật trang theo cạnh ngắn\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtBottom\"",
+    "\"SSE.Views.PrintWithPreview.txtBottom\":\"Dưới\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtColorPrinting\"",
+    "\"SSE.Views.PrintWithPreview.txtColorPrinting\":\"In màu\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtCurrentSheet\"",
+    "\"SSE.Views.PrintWithPreview.txtCurrentSheet\":\"Trang tính hiện tại\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtCustom\"",
+    "\"SSE.Views.PrintWithPreview.txtCustom\":\"Tùy chỉnh\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtCustomOptions\"",
+    "\"SSE.Views.PrintWithPreview.txtCustomOptions\":\"Tùy chọn khác\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtEmptyTable\"",
+    "\"SSE.Views.PrintWithPreview.txtEmptyTable\":\"Không có gì để in vì bảng đang trống\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtFirstPageNumber\"",
+    "\"SSE.Views.PrintWithPreview.txtFirstPageNumber\":\"Số trang đầu tiên:\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtFitCols\"",
+    "\"SSE.Views.PrintWithPreview.txtFitCols\":\"Vừa mọi cột trên một trang\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtFitPage\"",
+    "\"SSE.Views.PrintWithPreview.txtFitPage\":\"Vừa cả trang tính trên một trang\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtFitRows\"",
+    "\"SSE.Views.PrintWithPreview.txtFitRows\":\"Vừa mọi hàng trên một trang\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtGridlinesAndHeadings\"",
+    "\"SSE.Views.PrintWithPreview.txtGridlinesAndHeadings\":\"Đường lưới và tiêu đề\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtHeaderFooterSettings\"",
+    "\"SSE.Views.PrintWithPreview.txtHeaderFooterSettings\":\"Thiết lập đầu trang/chân trang\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtIgnore\"",
+    "\"SSE.Views.PrintWithPreview.txtIgnore\":\"Bỏ qua vùng in\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtLandscape\"",
+    "\"SSE.Views.PrintWithPreview.txtLandscape\":\"Ngang\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtLeft\"",
+    "\"SSE.Views.PrintWithPreview.txtLeft\":\"Trái\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtMargins\"",
+    "\"SSE.Views.PrintWithPreview.txtMargins\":\"Lề\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtMarginsLast\"",
+    "\"SSE.Views.PrintWithPreview.txtMarginsLast\":\"Tùy chỉnh gần nhất\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtMarginsNarrow\"",
+    "\"SSE.Views.PrintWithPreview.txtMarginsNarrow\":\"Hẹp\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtMarginsNormal\"",
+    "\"SSE.Views.PrintWithPreview.txtMarginsNormal\":\"Thường\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtMarginsWide\"",
+    "\"SSE.Views.PrintWithPreview.txtMarginsWide\":\"Rộng\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtOf\"",
+    "\"SSE.Views.PrintWithPreview.txtOf\":\"/ {0}\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtOneSide\"",
+    "\"SSE.Views.PrintWithPreview.txtOneSide\":\"In một mặt\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtOneSideDesc\"",
+    "\"SSE.Views.PrintWithPreview.txtOneSideDesc\":\"Chỉ in một mặt giấy\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtPage\"",
+    "\"SSE.Views.PrintWithPreview.txtPage\":\"Trang\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtPageNumInvalid\"",
+    "\"SSE.Views.PrintWithPreview.txtPageNumInvalid\":\"Số trang không hợp lệ\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtPageOrientation\"",
+    "\"SSE.Views.PrintWithPreview.txtPageOrientation\":\"Hướng giấy\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtPages\"",
+    "\"SSE.Views.PrintWithPreview.txtPages\":\"Trang:\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtPageSize\"",
+    "\"SSE.Views.PrintWithPreview.txtPageSize\":\"Khổ giấy\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtPortrait\"",
+    "\"SSE.Views.PrintWithPreview.txtPortrait\":\"Dọc\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtPrint\"",
+    "\"SSE.Views.PrintWithPreview.txtPrint\":\"In\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtPrinter\"",
+    "\"SSE.Views.PrintWithPreview.txtPrinter\":\"Máy in\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtPrinterNotSelected\"",
+    "\"SSE.Views.PrintWithPreview.txtPrinterNotSelected\":\"Chưa chọn máy in\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtPrintersNotFound\"",
+    "\"SSE.Views.PrintWithPreview.txtPrintersNotFound\":\"Không tìm thấy máy in\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtPrintGrid\"",
+    "\"SSE.Views.PrintWithPreview.txtPrintGrid\":\"In đường lưới\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtPrintHeadings\"",
+    "\"SSE.Views.PrintWithPreview.txtPrintHeadings\":\"In tiêu đề hàng và cột\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtPrintRange\"",
+    "\"SSE.Views.PrintWithPreview.txtPrintRange\":\"Phạm vi in\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtPrintSides\"",
+    "\"SSE.Views.PrintWithPreview.txtPrintSides\":\"Số mặt in\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtPrintTitles\"",
+    "\"SSE.Views.PrintWithPreview.txtPrintTitles\":\"Tiêu đề in\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtPrintToPDF\"",
+    "\"SSE.Views.PrintWithPreview.txtPrintToPDF\":\"In ra PDF\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtPrintUsingSystemDialog\"",
+    "\"SSE.Views.PrintWithPreview.txtPrintUsingSystemDialog\":\"In bằng hộp thoại của hệ thống\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtRepeat\"",
+    "\"SSE.Views.PrintWithPreview.txtRepeat\":\"Lặp lại...\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtRepeatColumnsAtLeft\"",
+    "\"SSE.Views.PrintWithPreview.txtRepeatColumnsAtLeft\":\"Lặp lại cột bên trái\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtRepeatRowsAtTop\"",
+    "\"SSE.Views.PrintWithPreview.txtRepeatRowsAtTop\":\"Lặp lại hàng trên cùng\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtRight\"",
+    "\"SSE.Views.PrintWithPreview.txtRight\":\"Phải\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtSave\"",
+    "\"SSE.Views.PrintWithPreview.txtSave\":\"Lưu\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtScaling\"",
+    "\"SSE.Views.PrintWithPreview.txtScaling\":\"Tỷ lệ\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtSelection\"",
+    "\"SSE.Views.PrintWithPreview.txtSelection\":\"Vùng đang chọn\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtSettingsOfSheet\"",
+    "\"SSE.Views.PrintWithPreview.txtSettingsOfSheet\":\"Thiết lập của trang tính\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtSheet\"",
+    "\"SSE.Views.PrintWithPreview.txtSheet\":\"Trang tính: {0}\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtTo\"",
+    "\"SSE.Views.PrintWithPreview.txtTo\":\"đến\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtTop\"",
+    "\"SSE.Views.PrintWithPreview.txtTop\":\"Trên\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtWaitingForPrinters\"",
+    "\"SSE.Views.PrintWithPreview.txtWaitingForPrinters\":\"Đang chờ máy in\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtCenterH\"",
+    "\"SSE.Views.PrintWithPreview.txtCenterH\":\"Giữa ngang\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtCenterV\"",
+    "\"SSE.Views.PrintWithPreview.txtCenterV\":\"Giữa dọc\""
+   ]
+  ],
+  "en": [
+   [
+    "\"SSE.Views.PrintWithPreview.txtShowMargins\"",
+    "\"SSE.Views.PrintWithPreview.txtShowMargins\":\"Show margins\""
+   ],
+   [
+    "\"SSE.Controllers.Print.txtMarginLeft\"",
+    "\"SSE.Controllers.Print.txtMarginLeft\":\"Left\""
+   ],
+   [
+    "\"SSE.Controllers.Print.txtMarginRight\"",
+    "\"SSE.Controllers.Print.txtMarginRight\":\"Right\""
+   ],
+   [
+    "\"SSE.Controllers.Print.txtMarginTop\"",
+    "\"SSE.Controllers.Print.txtMarginTop\":\"Top\""
+   ],
+   [
+    "\"SSE.Controllers.Print.txtMarginBottom\"",
+    "\"SSE.Controllers.Print.txtMarginBottom\":\"Bottom\""
+   ],
+   [
+    "\"SSE.Controllers.Print.txtMarginHeader\"",
+    "\"SSE.Controllers.Print.txtMarginHeader\":\"Header\""
+   ],
+   [
+    "\"SSE.Controllers.Print.txtMarginFooter\"",
+    "\"SSE.Controllers.Print.txtMarginFooter\":\"Footer\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtCenterH\"",
+    "\"SSE.Views.PrintWithPreview.txtCenterH\":\"Center horizontally\""
+   ],
+   [
+    "\"SSE.Views.PrintWithPreview.txtCenterV\"",
+    "\"SSE.Views.PrintWithPreview.txtCenterV\":\"Center vertically\""
+   ]
+  ]
+ }
+}

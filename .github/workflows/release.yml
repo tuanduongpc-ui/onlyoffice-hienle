@@ -1,0 +1,41 @@
+name: Dong goi ban phat hanh
+
+on:
+  push:
+    branches: [main]
+    paths: ["package/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Kiem tra file
+        run: |
+          python3 -c "import json; json.load(open('package/spec.json',encoding='utf-8')); json.load(open('package/dict_vi.json',encoding='utf-8')); json.load(open('package/version.json'))"
+          tail -n 1 package/install.ps1 | grep -q '# HienLe-END'
+          tail -n 1 package/uninstall.ps1 | grep -q '# HienLe-END'
+
+      - name: Dong goi zip
+        run: |
+          VER=$(python3 -c "import json;print(json.load(open('package/version.json'))['version'])")
+          echo "VER=$VER" >> "$GITHUB_ENV"
+          rm -rf build && mkdir -p build/OnlyOffice-HienLe
+          cp package/* build/OnlyOffice-HienLe/
+          cd build && zip -qr OnlyOffice-HienLe.zip OnlyOffice-HienLe
+
+      - name: Tao / cap nhat Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v$VER"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" build/OnlyOffice-HienLe.zip --clobber
+          else
+            gh release create "$TAG" build/OnlyOffice-HienLe.zip --title "OnlyOffice HienLe $TAG" --notes "Tai OnlyOffice-HienLe.zip, giai nen, chuot phai CAI DAT.bat > Run as administrator." --latest
+          fi

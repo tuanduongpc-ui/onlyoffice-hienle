@@ -1,0 +1,37 @@
+# OnlyOffice HienLe – Máy tính Tuấn Dương
+
+Bộ cài bổ sung cho **ONLYOFFICE Desktop Editors** trên Windows (đã thử bản 9.4 và 10.0):
+
+- Nút **Hiện lề** trong màn hình In: kéo lề trực tiếp như MS Office.
+- Nút **Giữa ngang / Giữa dọc**: tự đưa bản in vào giữa tờ giấy.
+- **3 nút chế độ xem** cạnh Thu phóng: Bình thường, Bố cục trang, Xem trước ngắt trang.
+- Hàm **=VND(ô)** đọc số tiền thành chữ: `=VND(1250000)` → "Một triệu, hai trăm năm mươi nghìn đồng./."
+- **Việt hoá** thêm khoảng 4.900 dòng cho Văn bản, Bảng tính, Trình chiếu, PDF.
+
+## Tải về
+
+**[⬇ Tải OnlyOffice-HienLe.zip (bản mới nhất)](https://github.com/tuanduongpc-ui/onlyoffice-hienle/releases/latest/download/OnlyOffice-HienLe.zip)**
+
+1. Giải nén.
+2. Chuột phải `CAI DAT.bat` → **Run as administrator** (ONLYOFFICE đang mở sẽ bị đóng, nhớ lưu file).
+3. Thấy chữ **XONG** là được.
+
+## Tự động cập nhật
+
+Sau khi cài, máy có tác vụ **"OnlyOffice HienLe"** (Task Scheduler). Mỗi lần bật máy, đăng nhập và 12h trưa hằng ngày nó:
+
+1. Tải `package/version.json` từ kho này. Nếu số phiên bản lớn hơn bản đang có, tải bản mới về `C:\ProgramData\OnlyOfficeHienLe`.
+2. Chèn lại các tính năng nếu ONLYOFFICE vừa cập nhật làm mất.
+
+Không có mạng thì bỏ qua, dùng tiếp bản đang có. Nhật ký: `C:\ProgramData\OnlyOfficeHienLe\log.txt`.
+
+Gỡ bỏ: chuột phải `GO CAI DAT.bat` → Run as administrator.
+
+## Phát hành bản mới (cho người quản lý kho)
+
+1. Sửa mã trong `src/` rồi chạy `python3 src/build_spec.py` (ghi ra `package/spec.json`).
+   Khi đổi mã chèn, tăng `MARK` (vd. `v5` → `v6`) và thêm mark cũ vào `legacy_marks`; khi đổi bản dịch, tăng `locale_version`.
+2. Tăng số trong `package/version.json`.
+3. Đẩy lên nhánh `main`. GitHub Actions tự đóng gói zip và tạo Release; các máy đã cài tự nhận bản mới.
+
+> File `install.ps1` và `uninstall.ps1` phải kết thúc bằng dòng `# HienLe-END` (dùng để kiểm tra tải về đủ).

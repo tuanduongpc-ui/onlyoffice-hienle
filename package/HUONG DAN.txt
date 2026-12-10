@@ -1,0 +1,46 @@
+﻿NÚT "HIỆN LỀ" CHO ONLYOFFICE BẢNG TÍNH – BẢN DÙNG CHUNG (đã thử: 9.4 và 10.0)
+Tải bản mới nhất: https://github.com/tuanduongpc-ui/onlyoffice-hienle/releases/latest/download/OnlyOffice-HienLe.zip
+
+CÀI ĐẶT (chỉ làm 1 lần)
+1. Giải nén cả thư mục này.
+2. Chuột phải "CAI DAT.bat" > Run as administrator.
+   (ONLYOFFICE đang mở sẽ bị đóng, nhớ lưu file trước.)
+3. Thấy chữ "XONG" là được. Mở lại ONLYOFFICE > File > In.
+   (Đã cài bản trước? Cứ chạy lại, bộ cài tự nâng cấp.)
+
+CÁC NÚT DƯỚI BẢN XEM TRƯỚC
+- Giữa ngang: bản in tự căn giữa tờ giấy theo chiều ngang (mặc định BẬT).
+- Giữa dọc: căn giữa theo chiều dọc (mặc định tắt).
+- Hiện lề: hiện đường lề để kéo chỉnh trực tiếp.
+  Các nút này được nhớ lại cho những lần in sau.
+
+3 NÚT CHẾ ĐỘ XEM (góc phải dưới, cạnh Thu phóng – giống Excel)
+- Bình thường: xem bảng tính như thường.
+- Bố cục trang: mở xem trước bản in (ONLYOFFICE chưa có chế độ Page Layout riêng
+  như Excel, nên nút này mở màn hình In để xem và kéo lề).
+- Xem trước ngắt trang: vùng in hiện trắng, ngoài vùng in tô xám, ghi "Trang 1, 2..."
+
+VIỆT HOÁ GIAO DIỆN
+- Bổ sung khoảng 4.900 dòng chữ còn tiếng Anh cho Văn bản, Bảng tính, Trình chiếu và PDF
+  (menu, thanh công cụ, hộp thoại, thông báo lỗi...).
+- Còn lại một phần mô tả phím tắt và vài tên riêng (tên chủ đề, chữ cái Hy Lạp) giữ nguyên.
+
+HÀM ĐỌC SỐ THÀNH CHỮ =VND(ô)
+- Có sẵn trong MỌI file bảng tính, không cần dán vào Macros nữa.
+- Ví dụ: =VND(B1) -> "Hai trăm năm mươi mốt triệu, bốn trăm hai mươi sáu nghìn, năm trăm ba mươi đồng./."
+- Nếu trước đây đã dán hàm VND vào Macros > Custom functions của file nào, hãy xoá bản đó đi để dùng bản mới.
+
+TỰ CẬP NHẬT
+- Bộ cài tạo tác vụ "OnlyOffice HienLe" trong Task Scheduler.
+- Mỗi lần bật máy, đăng nhập và 12h trưa hằng ngày, nó:
+  + tải bản mới nhất từ GitHub (github.com/tuanduongpc-ui/onlyoffice-hienle) nếu có;
+  + nếu ONLYOFFICE vừa cập nhật làm mất nút, tự chèn lại.
+  Sau khi cập nhật ONLYOFFICE, chỉ cần khởi động lại máy (hoặc chạy lại CAI DAT.bat cho nhanh).
+- Nhật ký: C:\ProgramData\OnlyOfficeHienLe\log.txt
+
+NẾU BẢN MỚI THAY ĐỔI QUÁ NHIỀU
+- Bộ cài sẽ ghi "Chua sua gi" và để nguyên ONLYOFFICE, không làm hỏng gì.
+  Khi đó gửi file log.txt để làm bản cập nhật.
+
+GỠ BỎ
+- Chuột phải "GO CAI DAT.bat" > Run as administrator: trả lại file gốc và xoá tác vụ tự động.
