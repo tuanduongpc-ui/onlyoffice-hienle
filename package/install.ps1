@@ -6,7 +6,7 @@ $Home2 = Join-Path $env:ProgramData "OnlyOfficeHienLe"
 $Utf8 = New-Object System.Text.UTF8Encoding $false
 # Noi tai ban cap nhat (GitHub)
 $UpdateBase = "https://raw.githubusercontent.com/tuanduongpc-ui/onlyoffice-hienle/main/package/"
-$UpdateFiles = @("install.ps1", "uninstall.ps1", "spec.json", "dict_vi.json", "version.json")
+$UpdateFiles = @("install.ps1", "uninstall.ps1", "spec.json", "dict_vi.json", "hienle-addon.js", "version.json")
 
 function Say([string]$msg) {
     if (-not $Auto) { Write-Host $msg }
@@ -171,6 +171,33 @@ function Translate-Apps([string]$main, $spec) {
 }
 
 
+# ---------------- Addon (Tuy chon dan...) cho Van ban, Bang tinh, Trinh chieu ----------------
+$AddonTag = '<script src="hienle-addon.js"></script>'
+function Install-Addon([string]$main) {
+    $apps = Split-Path (Split-Path $main -Parent) -Parent
+    $src = Join-Path $PSScriptRoot "hienle-addon.js"
+    if (-not (Test-Path $src)) { return "noaddon" }
+    $code = Read-Text $src
+    $out = @()
+    foreach ($ed in @("documenteditor", "presentationeditor", "spreadsheeteditor")) {
+        $m = Join-Path $apps "$ed\main"
+        if (-not (Test-Path $m)) { continue }
+        $dstJs = Join-Path $m "hienle-addon.js"
+        if (-not (Test-Path $dstJs) -or ((Read-Text $dstJs) -ne $code)) { Write-Text $dstJs $code }
+        $n = 0
+        foreach ($h in @(Get-ChildItem -Path $m -Filter "index*.html" | Where-Object { $_.Name -notmatch "reporter" })) {
+            $t = Read-Text $h.FullName
+            if ($t.Contains("hienle-addon.js")) { $n++; continue }
+            $i = $t.LastIndexOf("</body>")
+            if ($i -lt 0) { continue }
+            Write-Text $h.FullName ($t.Substring(0, $i) + $AddonTag + "`r`n" + $t.Substring($i))
+            $n++
+        }
+        $out += "$ed=$n"
+    }
+    return ($out -join " ")
+}
+
 function Get-LocalVersion([string]$dir) {
     try { return [int]((ConvertFrom-Json ([IO.File]::ReadAllText((Join-Path $dir "version.json")))).version) } catch { return 0 }
 }
@@ -194,6 +221,7 @@ function Update-FromGitHub {
     # Kiem tra file tai ve con nguyen ven truoc khi thay
     $null = ConvertFrom-Json (Read-Text (Join-Path $tmp "spec.json"))
     $null = $Ser.DeserializeObject((Read-Text (Join-Path $tmp "dict_vi.json")))
+    if (-not (Read-Text (Join-Path $tmp "hienle-addon.js")).Contains("__hlAddon")) { throw "hienle-addon.js tai ve bi loi" }
     if ((Get-LocalVersion $tmp) -ne $remote) { throw "version.json khong khop" }
     foreach ($f in @("install.ps1", "uninstall.ps1")) {
         if (-not (Read-Text (Join-Path $tmp $f)).TrimEnd().EndsWith("# HienLe-" + "END")) { throw "$f tai ve bi thieu" }
@@ -230,6 +258,8 @@ foreach ($main in $dirs) {
     try { $r = Patch-Dir $main $spec } catch { $r = "error: " + $_.Exception.Message }
     try { $t = Translate-Apps $main $spec } catch { $t = "error: " + $_.Exception.Message }
     if ($t -match "ok") { Say "Viet hoa: $t" } elseif ($t -match "error") { Say "Viet hoa LOI: $t" }
+    try { $ad = Install-Addon $main } catch { $ad = "error: " + $_.Exception.Message }
+    if ($ad -match "error") { Say "Tuy chon dan LOI: $ad" } elseif (-not $Auto) { Say "Tuy chon dan: $ad" }
     switch -Wildcard ($r) {
         "ok"       { Say "XONG: da them nut 'Hien le' vao $main" }
         "already"  { if (-not $Auto) { Say "Da co nut 'Hien le' san trong $main" } }

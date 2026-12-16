@@ -20,6 +20,8 @@ jobs:
           python3 -c "import json; json.load(open('package/spec.json',encoding='utf-8')); json.load(open('package/dict_vi.json',encoding='utf-8')); json.load(open('package/version.json'))"
           tail -n 1 package/install.ps1 | grep -q '# HienLe-END'
           tail -n 1 package/uninstall.ps1 | grep -q '# HienLe-END'
+          grep -q '__hlAddon' package/hienle-addon.js
+          node -e "new Function(require('fs').readFileSync('package/hienle-addon.js','utf8'))"
 
       - name: Dong goi zip
         run: |

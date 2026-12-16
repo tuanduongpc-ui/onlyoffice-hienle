@@ -20,6 +20,15 @@ CÁC NÚT DƯỚI BẢN XEM TRƯỚC
   như Excel, nên nút này mở màn hình In để xem và kéo lề).
 - Xem trước ngắt trang: vùng in hiện trắng, ngoài vùng in tô xám, ghi "Trang 1, 2..."
 
+TÙY CHỌN DÁN (chuột phải, ngay dưới "Dán" – giống MS Office)
+- Bảng tính: Dán | Chỉ giá trị | Công thức | Hoán đổi hàng/cột | Chỉ định dạng | Dán liên kết.
+  "Dán đặc biệt" ▸ thêm: công thức + định dạng số, giữ định dạng nguồn, không viền,
+  giữ độ rộng cột, giá trị + định dạng, dán dạng ảnh, ảnh liên kết, và hộp "Dán đặc biệt…"
+  (có phép toán Cộng/Trừ/Nhân/Chia, Bỏ qua ô trống, Chuyển vị).
+- Văn bản: Giữ định dạng nguồn | Dán dạng ảnh | Chỉ giữ chữ.
+- Trình chiếu: Dùng chủ đề đích | Giữ định dạng nguồn | Dán dạng ảnh | Chỉ giữ chữ.
+- Nếu dữ liệu vừa sao chép không hỗ trợ kiểu dán đã chọn, ONLYOFFICE dán bình thường và báo ở dưới màn hình.
+
 VIỆT HOÁ GIAO DIỆN
 - Bổ sung khoảng 4.900 dòng chữ còn tiếng Anh cho Văn bản, Bảng tính, Trình chiếu và PDF
   (menu, thanh công cụ, hộp thoại, thông báo lỗi...).

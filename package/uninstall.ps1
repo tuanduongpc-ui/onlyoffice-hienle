@@ -40,6 +40,24 @@ foreach ($root in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {
     }
 }
 
+# Go "Tuy chon dan": bo the script khoi index.html va xoa hienle-addon.js
+foreach ($root in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {
+    if (-not $root) { continue }
+    foreach ($ed in @("documenteditor", "presentationeditor", "spreadsheeteditor")) {
+        $m = Join-Path $root "ONLYOFFICE\DesktopEditors\editors\web-apps\apps\$ed\main"
+        if (-not (Test-Path $m)) { continue }
+        foreach ($h in @(Get-ChildItem -Path $m -Filter "index*.html")) {
+            $t = [IO.File]::ReadAllText($h.FullName, $Utf8)
+            if ($t.Contains("hienle-addon.js")) {
+                $t = $t.Replace('<script src="hienle-addon.js"></script>' + "`r`n", "").Replace('<script src="hienle-addon.js"></script>', "")
+                [IO.File]::WriteAllText($h.FullName, $t, $Utf8)
+            }
+        }
+        $js = Join-Path $m "hienle-addon.js"
+        if (Test-Path $js) { Remove-Item $js -Force }
+    }
+}
+
 $home2 = Join-Path $env:ProgramData "OnlyOfficeHienLe"
 if (Test-Path $home2) { Remove-Item $home2 -Recurse -Force -ErrorAction SilentlyContinue }
 Write-Host "Xong. Mo lai ONLYOFFICE."

@@ -5,6 +5,7 @@ Bộ cài bổ sung cho **ONLYOFFICE Desktop Editors** trên Windows (đã thử
 - Nút **Hiện lề** trong màn hình In: kéo lề trực tiếp như MS Office.
 - Nút **Giữa ngang / Giữa dọc**: tự đưa bản in vào giữa tờ giấy.
 - **3 nút chế độ xem** cạnh Thu phóng: Bình thường, Bố cục trang, Xem trước ngắt trang.
+- **Tùy chọn dán** trong menu chuột phải như MS Office: Chỉ giá trị, Công thức, Hoán đổi hàng/cột, Chỉ định dạng, Dán liên kết, Dán đặc biệt… (Bảng tính); Giữ định dạng nguồn, Dán dạng ảnh, Chỉ giữ chữ (Văn bản, Trình chiếu).
 - Hàm **=VND(ô)** đọc số tiền thành chữ: `=VND(1250000)` → "Một triệu, hai trăm năm mươi nghìn đồng./."
 - **Việt hoá** thêm khoảng 4.900 dòng cho Văn bản, Bảng tính, Trình chiếu, PDF.
 
@@ -33,5 +34,7 @@ Gỡ bỏ: chuột phải `GO CAI DAT.bat` → Run as administrator.
    Khi đổi mã chèn, tăng `MARK` (vd. `v5` → `v6`) và thêm mark cũ vào `legacy_marks`; khi đổi bản dịch, tăng `locale_version`.
 2. Tăng số trong `package/version.json`.
 3. Đẩy lên nhánh `main`. GitHub Actions tự đóng gói zip và tạo Release; các máy đã cài tự nhận bản mới.
+
+> Sửa tùy chọn dán: chỉ cần sửa `package/hienle-addon.js` và tăng `version.json`, không phải đổi `MARK`.
 
 > File `install.ps1` và `uninstall.ps1` phải kết thúc bằng dòng `# HienLe-END` (dùng để kiểm tra tải về đủ).
