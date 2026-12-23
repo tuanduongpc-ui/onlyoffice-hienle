@@ -167,8 +167,10 @@
         // dua con tro ve vung soan thao de lenh Dan nhan dung cho
         try { Common.NotificationCenter.trigger('edit:complete'); } catch (e) {}
         try { a.asc_enableKeyEvents && a.asc_enableKeyEvents(true); } catch (e) {}
+        // Bang tinh dung asc_Paste, Van ban/Trinh chieu dung Paste
+        var fn = (kind === 'cell' ? (a.asc_Paste || a.Paste) : (a.Paste || a.asc_Paste));
         var ok = false;
-        try { ok = a.asc_Paste(); } catch (e) {}
+        try { ok = fn ? fn.call(a) : false; } catch (e) { ok = false; }
         if (ok === false) {
             pending = null;
             toast('Không truy cập được bộ nhớ tạm. Hãy dùng Ctrl+V.');
