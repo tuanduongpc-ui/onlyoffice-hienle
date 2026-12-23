@@ -234,8 +234,25 @@ function Update-FromGitHub {
     return ($old -ne $new)
 }
 
+# Tai bu nhung file con thieu trong ProgramData (vd. ban cu tu cap nhat khong biet file moi)
+function Repair-MissingFiles {
+    $miss = @($UpdateFiles | Where-Object { -not (Test-Path (Join-Path $Home2 $_)) })
+    if ($miss.Count -eq 0) { return }
+    try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
+    $wc = New-Object System.Net.WebClient
+    foreach ($f in $miss) {
+        $tmp = Join-Path $Home2 ($f + ".tmp")
+        $wc.DownloadFile($UpdateBase + $f + "?t=" + [DateTime]::UtcNow.Ticks, $tmp)
+        Move-Item $tmp (Join-Path $Home2 $f) -Force
+        Say "Da tai bu file con thieu: $f"
+    }
+}
+
 # ---------------- chay ----------------
 # Chay ngam (-Auto) tu ProgramData: kiem tra ban moi tren GitHub truoc
+if ($Auto -and ($PSScriptRoot -eq $Home2)) {
+    try { Repair-MissingFiles } catch { Say ("Khong tai bu duoc file: " + $_.Exception.Message) }
+}
 if ($Auto -and -not $NoUpdate -and ($PSScriptRoot -eq $Home2)) {
     try {
         if (Update-FromGitHub) {
@@ -259,7 +276,7 @@ foreach ($main in $dirs) {
     try { $t = Translate-Apps $main $spec } catch { $t = "error: " + $_.Exception.Message }
     if ($t -match "ok") { Say "Viet hoa: $t" } elseif ($t -match "error") { Say "Viet hoa LOI: $t" }
     try { $ad = Install-Addon $main } catch { $ad = "error: " + $_.Exception.Message }
-    if ($ad -match "error") { Say "Tuy chon dan LOI: $ad" } elseif (-not $Auto) { Say "Tuy chon dan: $ad" }
+    if ($ad -match "error|noaddon") { Say "Tuy chon dan LOI: $ad" } elseif (-not $Auto) { Say "Tuy chon dan: $ad" }
     switch -Wildcard ($r) {
         "ok"       { Say "XONG: da them nut 'Hien le' vao $main" }
         "already"  { if (-not $Auto) { Say "Da co nut 'Hien le' san trong $main" } }
