@@ -112,19 +112,19 @@
         if (v === undefined) return;
         if (want === 'paste') return;
         var list = opts || [];
-        // Du lieu tu ngoai ONLYOFFICE (Excel, web...) khong co "Chi gia tri": dung "Chi giu van ban" (bo dinh dang)
-        if (list.indexOf(v) < 0 && (want === 'pasteOnlyValues' || want === 'pasteOnlyFormula') && P.keepTextOnly !== undefined && list.indexOf(P.keepTextOnly) >= 0) {
-            v = P.keepTextOnly;
-        }
         if (list.indexOf(v) < 0) {
-            // Van ban/trinh chieu: dan thuong da la "giu dinh dang nguon"
             if (want === 'sourceformatting' && list.indexOf(P.paste) >= 0) return;
-            toast('Dữ liệu vừa dán không hỗ trợ kiểu dán này – đã dán bình thường.');
-            return;
+            // Bang tinh: du lieu tu web/Word khong duoc ONLYOFFICE "moi" Chi gia tri / Chi dinh dang,
+            // nhung lenh van chay dung (bo dinh dang / chi lay dinh dang) -> van thu ap dung.
+            var forceOk = kind === 'cell' && /^(pasteOnlyValues|pasteOnlyFormula|pasteOnlyFormating|valueNumberFormat|formulaNumberFormat|formulaWithoutBorders)$/.test(want);
+            if (!forceOk) {
+                toast('Dữ liệu vừa dán không hỗ trợ kiểu dán này – đã dán bình thường.');
+                return;
+            }
         }
         var pr = new Asc.SpecialPasteProps();
         pr.asc_setProps(v);
-        a.asc_SpecialPaste(pr);
+        try { a.asc_SpecialPaste(pr); } catch (e) { toast('Không áp dụng được kiểu dán này – đã dán bình thường.'); }
     }
 
     function openDialog(opts, info) {
