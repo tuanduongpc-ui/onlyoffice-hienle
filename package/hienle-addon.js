@@ -122,9 +122,17 @@
                 return;
             }
         }
-        var pr = new Asc.SpecialPasteProps();
-        pr.asc_setProps(v);
-        try { a.asc_SpecialPaste(pr); } catch (e) { toast('Không áp dụng được kiểu dán này – đã dán bình thường.'); }
+        // Bang tinh nhan doi tuong SpecialPasteProps; Van ban/Trinh chieu chi nhan so (nhu nut (Ctrl) cua ONLYOFFICE).
+        // Truyen nham doi tuong cho Van ban se lam ONLYOFFICE bao loi va khoa tai lieu.
+        try {
+            if (kind === 'cell') {
+                var pr = new Asc.SpecialPasteProps();
+                pr.asc_setProps(v);
+                a.asc_SpecialPaste(pr);
+            } else {
+                a.asc_SpecialPaste(v);
+            }
+        } catch (e) { toast('Không áp dụng được kiểu dán này – đã dán bình thường.'); }
     }
 
     function openDialog(opts, info) {
