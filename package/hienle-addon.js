@@ -112,6 +112,10 @@
         if (v === undefined) return;
         if (want === 'paste') return;
         var list = opts || [];
+        // Du lieu tu ngoai ONLYOFFICE (Excel, web...) khong co "Chi gia tri": dung "Chi giu van ban" (bo dinh dang)
+        if (list.indexOf(v) < 0 && (want === 'pasteOnlyValues' || want === 'pasteOnlyFormula') && P.keepTextOnly !== undefined && list.indexOf(P.keepTextOnly) >= 0) {
+            v = P.keepTextOnly;
+        }
         if (list.indexOf(v) < 0) {
             // Van ban/trinh chieu: dan thuong da la "giu dinh dang nguon"
             if (want === 'sourceformatting' && list.indexOf(P.paste) >= 0) return;
