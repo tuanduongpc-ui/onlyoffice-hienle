@@ -9,6 +9,16 @@ Bộ cài bổ sung cho **ONLYOFFICE Desktop Editors** trên Windows (đã thử
 - Hàm **=VND(ô)** đọc số tiền thành chữ: `=VND(1250000)` → "Một triệu, hai trăm năm mươi nghìn đồng./."
 - **Việt hoá** thêm khoảng 4.900 dòng cho Văn bản, Bảng tính, Trình chiếu, PDF.
 
+## Cài nhanh bằng 1 lệnh
+
+Mở **PowerShell** (bấm Start, gõ `powershell`, Enter), dán lệnh sau rồi Enter:
+
+```powershell
+irm https://raw.githubusercontent.com/tuanduongpc-ui/onlyoffice-hienle/main/cai.ps1 | iex
+```
+
+Bấm **Yes** khi Windows hỏi quyền quản trị. Lệnh tự tải bản mới nhất, đóng ONLYOFFICE, cài đặt và bật tự cập nhật.
+
 ## Tải về
 
 **[⬇ Tải OnlyOffice-HienLe.zip (bản mới nhất)](https://github.com/tuanduongpc-ui/onlyoffice-hienle/releases/latest/download/OnlyOffice-HienLe.zip)**
