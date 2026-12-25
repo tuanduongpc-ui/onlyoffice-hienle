@@ -43,7 +43,8 @@ try {
     Write-Host "[3/3] Mo XDM..."
     $lnk = Get-ChildItem -Path @([Environment]::GetFolderPath("CommonStartMenu"), [Environment]::GetFolderPath("StartMenu")) -Recurse -Filter "*.lnk" -ErrorAction SilentlyContinue |
         Where-Object { $_.Name -match "Xtreme|XDM" } | Select-Object -First 1
-    if ($lnk) { Start-Process explorer.exe -ArgumentList "`"$($lnk.FullName)`"" }  # mo bang quyen thuong, khong phai quyen quan tri else { Write-Host "      Tim XDM trong menu Start de mo." -ForegroundColor Yellow }
+    # explorer.exe mo XDM bang quyen thuong, khong phai quyen quan tri
+    if ($lnk) { Start-Process explorer.exe -ArgumentList "`"$($lnk.FullName)`"" } else { Write-Host "      Tim XDM trong menu Start de mo." -ForegroundColor Yellow }
 
     Write-Host ""
     Write-Host "XONG. Trong XDM, lam theo huong dan ket noi trinh duyet (cai tien ich XDM cho Chrome/Edge)" -ForegroundColor Green
