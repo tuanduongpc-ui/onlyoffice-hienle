@@ -19,6 +19,14 @@ irm https://raw.githubusercontent.com/tuanduongpc-ui/onlyoffice-hienle/main/cai.
 
 Bấm **Yes** khi Windows hỏi quyền quản trị. Lệnh tự tải bản mới nhất, đóng ONLYOFFICE, cài đặt và bật tự cập nhật.
 
+## Cài ONLYOFFICE từ đầu (máy mới)
+
+```powershell
+irm https://raw.githubusercontent.com/tuanduongpc-ui/onlyoffice-hienle/main/office.ps1 | iex
+```
+
+Tự tải và cài ONLYOFFICE bản mới nhất (nếu máy chưa có), cài bộ HienLe, rồi tạo 3 lối tắt **Word**, **Excel**, **Power Point** ra Desktop (mở văn bản, bảng tính, trình chiếu mới bằng ONLYOFFICE).
+
 ## Tải về
 
 **[⬇ Tải OnlyOffice-HienLe.zip (bản mới nhất)](https://github.com/tuanduongpc-ui/onlyoffice-hienle/releases/latest/download/OnlyOffice-HienLe.zip)**
