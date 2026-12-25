@@ -25,7 +25,7 @@ Bấm **Yes** khi Windows hỏi quyền quản trị. Lệnh tự tải bản m�
 irm https://raw.githubusercontent.com/tuanduongpc-ui/onlyoffice-hienle/main/office.ps1 | iex
 ```
 
-Tự tải và cài ONLYOFFICE bản mới nhất (nếu máy chưa có), cài bộ HienLe, rồi tạo 3 lối tắt **Word**, **Excel**, **Power Point** ra Desktop (mở văn bản, bảng tính, trình chiếu mới bằng ONLYOFFICE).
+Tự tải và cài ONLYOFFICE bản mới nhất (nếu máy chưa có), cài bộ HienLe, chuyển giao diện sang **tiếng Việt**, rồi tạo 3 lối tắt **Word**, **Excel**, **Power Point** ra Desktop (mở văn bản, bảng tính, trình chiếu mới bằng ONLYOFFICE).
 
 ## Tải về
 

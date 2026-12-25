@@ -35,12 +35,12 @@ try {
     # 1. Cai ONLYOFFICE neu may chua co
     $exe = Find-OOExe
     if ($exe) {
-        Write-Host "[1/3] May da co ONLYOFFICE - bo qua buoc cai."
+        Write-Host "[1/4] May da co ONLYOFFICE - bo qua buoc cai."
     } else {
         $arch = "x86"
         if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64" -or $env:PROCESSOR_ARCHITEW6432 -eq "ARM64") { $arch = "arm64" } elseif ([Environment]::Is64BitOperatingSystem) { $arch = "x64" }
         $setup = Join-Path $work "DesktopEditors_$arch.exe"
-        Write-Host "[1/3] Dang tai ONLYOFFICE ($arch, khoang 300-400 MB, vui long cho)..."
+        Write-Host "[1/4] Dang tai ONLYOFFICE ($arch, khoang 300-400 MB, vui long cho)..."
         $wc.DownloadFile($OOBase + "DesktopEditors_$arch.exe", $setup)
         Write-Host "      Dang cai ONLYOFFICE..."
         $p = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT /NORESTART /SUPPRESSMSGBOXES /SP-" -Wait -PassThru
@@ -50,7 +50,7 @@ try {
     }
 
     # 2. Cai bo HienLe (Hien le, can giua, Tuy chon dan, =VND, Viet hoa, tu cap nhat)
-    Write-Host "[2/3] Dang cai bo HienLe..."
+    Write-Host "[2/4] Dang cai bo HienLe..."
     Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*\ONLYOFFICE\DesktopEditors\*" } | Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 1
     $zip = Join-Path $work "OnlyOffice-HienLe.zip"
@@ -60,8 +60,21 @@ try {
     if ($inst) { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $inst.FullName }
     else { Write-Host "      Khong tim thay install.ps1 - bo qua HienLe." -ForegroundColor Yellow }
 
-    # 3. Loi tat ra Desktop (cho moi tai khoan tren may)
-    Write-Host "[3/3] Tao loi tat Word, Excel, Power Point ra Desktop..."
+    # 3. Chuyen giao dien ONLYOFFICE sang tieng Viet (cho tai khoan dang chay lenh)
+    Write-Host "[3/4] Chuyen ONLYOFFICE sang tieng Viet..."
+    try {
+        $reg = "HKCU:\Software\ONLYOFFICE\DesktopEditors"
+        if (-not (Test-Path $reg)) { New-Item -Path $reg -Force | Out-Null }
+        Set-ItemProperty -Path $reg -Name "locale" -Value "vi-VN" -Type String
+        # --keeplang luu ngon ngu vao cai dat cua ONLYOFFICE; mo an roi tat
+        $pp = Start-Process -FilePath $exe -ArgumentList "--keeplang=vi-VN" -WindowStyle Hidden -PassThru
+        Start-Sleep -Seconds 8
+        Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*\ONLYOFFICE\DesktopEditors\*" } | Stop-Process -Force -ErrorAction SilentlyContinue
+        Write-Host "      Da dat tieng Viet."
+    } catch { Write-Host ("      Khong dat duoc tieng Viet: " + $_.Exception.Message) -ForegroundColor Yellow }
+
+    # 4. Loi tat ra Desktop (cho moi tai khoan tren may)
+    Write-Host "[4/4] Tao loi tat Word, Excel, Power Point ra Desktop..."
     $desk = [Environment]::GetFolderPath("CommonDesktopDirectory")
     $sh = New-Object -ComObject WScript.Shell
     # Bieu tuong lay tu DesktopEditors.exe: 14 = Van ban, 15 = Bang tinh, 16 = Trinh chieu
