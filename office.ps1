@@ -26,11 +26,35 @@ function Find-OOExe {
     return $null
 }
 
+function Ensure-VCRedist([System.Net.WebClient]$wc, [string]$work) {
+    # Microsoft Visual C++ 2015-2022 Redistributable - ONLYOFFICE can no de chay
+    $archs = @()
+    if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64" -or $env:PROCESSOR_ARCHITEW6432 -eq "ARM64") { $archs = @("arm64", "x64") } elseif ([Environment]::Is64BitOperatingSystem) { $archs = @("x64", "x86") } else { $archs = @("x86") }
+    foreach ($a in $archs) {
+        $key = "HKLM:\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\$a"
+        $key32 = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\VisualStudio\14.0\VC\Runtimes\$a"
+        $ok = $false
+        foreach ($k in @($key, $key32)) {
+            try { if ((Get-ItemProperty -Path $k -ErrorAction Stop).Installed -eq 1) { $ok = $true } } catch {}
+        }
+        if ($ok) { Write-Host "      Visual C++ ($a) da co."; continue }
+        $f = Join-Path $work "vc_redist.$a.exe"
+        Write-Host "      Dang tai va cai Visual C++ ($a)..."
+        $wc.DownloadFile("https://aka.ms/vs/17/release/vc_redist.$a.exe", $f)
+        $r = Start-Process -FilePath $f -ArgumentList "/install /quiet /norestart" -Wait -PassThru
+        if (@(0, 1638, 3010) -notcontains $r.ExitCode) { Write-Host "      Canh bao: cai Visual C++ ($a) tra ma $($r.ExitCode)" -ForegroundColor Yellow }
+    }
+}
+
 Write-Host "=== ONLYOFFICE + HienLe - May tinh Tuan Duong ===" -ForegroundColor Cyan
 $work = Join-Path $env:TEMP ("OOSetup_" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
     $wc = New-Object System.Net.WebClient
+
+    # 0. Visual C++ Redistributable (thieu thi ONLYOFFICE bao loi thieu file .dll)
+    Write-Host "[0/4] Kiem tra Visual C++ Redistributable..."
+    try { Ensure-VCRedist $wc $work } catch { Write-Host ("      Khong cai duoc Visual C++: " + $_.Exception.Message) -ForegroundColor Yellow }
 
     # 1. Cai ONLYOFFICE neu may chua co
     $exe = Find-OOExe
