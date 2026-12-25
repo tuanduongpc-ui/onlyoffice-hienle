@@ -8,6 +8,17 @@
     var kind = /spreadsheeteditor/.test(path) ? 'cell' : /presentationeditor/.test(path) ? 'slide' : /documenteditor/.test(path) ? 'word' : '';
     if (!kind) return;
 
+
+    // Ngon ngu theo giao dien ONLYOFFICE: tieng Viet -> giu nguyen, ngon ngu khac -> tieng Anh
+    var EN = {"Dán (P)": "Paste (P)", "Chỉ giá trị (V)": "Values (V)", "Công thức (F)": "Formulas (F)", "Hoán đổi hàng/cột (T)": "Transpose (T)", "Chỉ định dạng (R)": "Formatting (R)", "Dán liên kết (N)": "Paste Link (N)", "Giữ định dạng nguồn (K)": "Keep Source Formatting (K)", "Dán dạng ảnh (U)": "Picture (U)", "Chỉ giữ chữ (T)": "Keep Text Only (T)", "Dùng chủ đề đích (H)": "Use Destination Theme (H)", "Công thức và định dạng số": "Formulas & Number Formatting", "Giữ định dạng nguồn": "Keep Source Formatting", "Không viền": "No Borders", "Giữ độ rộng cột nguồn": "Keep Source Column Widths", "Giá trị và định dạng số": "Values & Number Formatting", "Giá trị và định dạng nguồn": "Values & Source Formatting", "Dán dạng ảnh": "Picture", "Ảnh liên kết": "Linked Picture", "Dữ liệu vừa dán không hỗ trợ kiểu dán này – đã dán bình thường.": "This paste option is not available for the copied data – pasted normally.", "Không áp dụng được kiểu dán này – đã dán bình thường.": "Could not apply this paste option – pasted normally.", "Không truy cập được bộ nhớ tạm. Hãy dùng Ctrl+V.": "Cannot access the clipboard. Please use Ctrl+V.", "Dán đặc biệt…": "Paste Special…", "Tùy chọn dán:": "Paste Options:", "Dán đặc biệt": "Paste Special"};
+    function isVi() {
+        var l = '';
+        try { l = (window.Common && Common.Locale && Common.Locale.getCurrentLanguage && Common.Locale.getCurrentLanguage()) || ''; } catch (e) {}
+        if (!l) { try { l = new URLSearchParams(location.search).get('lang') || ''; } catch (e) {} }
+        return /^vi/i.test(l);
+    }
+    function tr(s) { return isVi() ? s : (EN[s] || s); }
+
     var CB = '<path d="M7 3h6v2H7z" fill="currentColor"/><path d="M5 4h2v2h6V4h2a1 1 0 0 1 1 1v4h-1V5h-1v2H6V5H5v12h4v1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" fill="currentColor"/>';
     function ico(badge) {
         return '<svg viewBox="3.5 2.5 20 19" width="26" height="24" xmlns="http://www.w3.org/2000/svg">' + CB +
@@ -118,7 +129,7 @@
             // nhung lenh van chay dung (bo dinh dang / chi lay dinh dang) -> van thu ap dung.
             var forceOk = kind === 'cell' && /^(pasteOnlyValues|pasteOnlyFormula|pasteOnlyFormating|valueNumberFormat|formulaNumberFormat|formulaWithoutBorders)$/.test(want);
             if (!forceOk) {
-                toast('Dữ liệu vừa dán không hỗ trợ kiểu dán này – đã dán bình thường.');
+                toast(tr('Dữ liệu vừa dán không hỗ trợ kiểu dán này – đã dán bình thường.'));
                 return;
             }
         }
@@ -132,7 +143,7 @@
             } else {
                 a.asc_SpecialPaste(v);
             }
-        } catch (e) { toast('Không áp dụng được kiểu dán này – đã dán bình thường.'); }
+        } catch (e) { toast(tr('Không áp dụng được kiểu dán này – đã dán bình thường.')); }
     }
 
     function openDialog(opts, info) {
@@ -169,7 +180,7 @@
         pending = which;
         clearTimeout(pendingTimer);
         pendingTimer = setTimeout(function () {
-            if (pending && pending !== 'paste') toast('Dữ liệu vừa dán không hỗ trợ kiểu dán này – đã dán bình thường.');
+            if (pending && pending !== 'paste') toast(tr('Dữ liệu vừa dán không hỗ trợ kiểu dán này – đã dán bình thường.'));
             pending = null;
         }, 4000);
         // dua con tro ve vung soan thao de lenh Dan nhan dung cho
@@ -181,7 +192,7 @@
         try { ok = fn ? fn.call(a) : false; } catch (e) { ok = false; }
         if (ok === false) {
             pending = null;
-            toast('Không truy cập được bộ nhớ tạm. Hãy dùng Ctrl+V.');
+            toast(tr('Không truy cập được bộ nhớ tạm. Hãy dùng Ctrl+V.'));
         }
     }
 
@@ -192,8 +203,8 @@
         s = document.createElement('ul');
         s.id = 'hl-paste-sub';
         var h = '';
-        MORE.forEach(function (m) { h += '<li data-v="' + m[0] + '">' + m[1] + '</li>'; });
-        h += '<li class="sep"></li><li data-v="dialog">Dán đặc biệt…</li>';
+        MORE.forEach(function (m) { h += '<li data-v="' + m[0] + '">' + tr(m[1]) + '</li>'; });
+        h += '<li class="sep"></li><li data-v="dialog">' + tr('Dán đặc biệt…') + '</li>';
         s.innerHTML = h;
         document.body.appendChild(s);
         s.addEventListener('mousedown', function (e) { e.stopPropagation(); e.preventDefault(); });
@@ -226,9 +237,9 @@
         var rows = ROWS[kind];
         var li = document.createElement('li');
         li.className = 'hl-paste-row';
-        var h = '<div class="hl-pl">Tùy chọn dán:</div><div class="hl-pb">';
+        var h = '<div class="hl-pl">' + tr('Tùy chọn dán:') + '</div><div class="hl-pb">';
         rows.forEach(function (r) {
-            h += '<button type="button" class="hl-pi" data-v="' + r[0] + '" title="' + r[2] + '">' + I[r[1]] + '</button>';
+            h += '<button type="button" class="hl-pi" data-v="' + r[0] + '" title="' + tr(r[2]) + '">' + I[r[1]] + '</button>';
         });
         h += '</div>';
         li.innerHTML = h;
@@ -244,7 +255,7 @@
         if (kind === 'cell') {
             var more = document.createElement('li');
             more.className = 'hl-paste-more';
-            more.innerHTML = '<a tabindex="-1" type="menuitem" style="padding-left:28px">Dán đặc biệt</a>';
+            more.innerHTML = '<a tabindex="-1" type="menuitem" style="padding-left:28px">' + tr('Dán đặc biệt') + '</a>';
             more.addEventListener('mousedown', function (e) { e.stopPropagation(); e.preventDefault(); });
             more.addEventListener('mouseenter', function () { showSub(more); });
             more.addEventListener('mouseleave', function (e) {
