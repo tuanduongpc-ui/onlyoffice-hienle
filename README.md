@@ -6,6 +6,7 @@ Bộ cài bổ sung cho **ONLYOFFICE Desktop Editors** trên Windows (đã thử
 - Nút **Giữa ngang / Giữa dọc**: tự đưa bản in vào giữa tờ giấy.
 - **3 nút chế độ xem** cạnh Thu phóng: Bình thường, Bố cục trang, Xem trước ngắt trang.
 - **Tùy chọn dán** trong menu chuột phải như MS Office: Chỉ giá trị, Công thức, Hoán đổi hàng/cột, Chỉ định dạng, Dán liên kết, Dán đặc biệt… (Bảng tính); Giữ định dạng nguồn, Dán dạng ảnh, Chỉ giữ chữ (Văn bản, Trình chiếu).
+- **Bảng tính**: nút Tăng/Giảm số thập phân không phụ thuộc ô đầu cột; nút **Tùy chọn kéo điền** sau khi kéo fill (Sao chép ô, Điền chuỗi, Chỉ điền định dạng, Điền không định dạng).
 - Hàm **=VND(ô)** đọc số tiền thành chữ: `=VND(1250000)` → "Một triệu, hai trăm năm mươi nghìn đồng./."
 - **Việt hoá** thêm khoảng 4.900 dòng cho Văn bản, Bảng tính, Trình chiếu, PDF.
 

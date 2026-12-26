@@ -29,6 +29,17 @@ TÙY CHỌN DÁN (chuột phải, ngay dưới "Dán" – giống MS Office)
 - Trình chiếu: Dùng chủ đề đích | Giữ định dạng nguồn | Dán dạng ảnh | Chỉ giữ chữ.
 - Nếu dữ liệu vừa sao chép không hỗ trợ kiểu dán đã chọn, ONLYOFFICE dán bình thường và báo ở dưới màn hình.
 
+BẢNG TÍNH: SỐ THẬP PHÂN VÀ KÉO ĐIỀN
+- Nút Tăng/Giảm số thập phân chạy đúng khi chọn cả cột, kể cả khi ô đầu cột trống.
+- Nút "Kiểu dấu phẩy" (000) giờ đặt định dạng Số 1.000 (sát lề phải), không dùng kiểu Kế toán nữa.
+  Cần số lẻ thì bấm Tăng số thập phân.
+- Đã định dạng cả cột (hoặc cả hàng) thì số nhập mới vào ô trống vẫn giữ đúng định dạng đó,
+  không bị trả về Tổng quát nữa.
+- Kéo ô vuông góc (fill) xong sẽ hiện nút nhỏ "Tùy chọn kéo điền" như Excel:
+  Sao chép ô | Điền chuỗi | Chỉ điền định dạng | Điền không định dạng.
+  Đổi qua lại được; Ctrl+Z một lần là về như trước khi kéo.
+- Kéo bằng chuột PHẢI vẫn có menu sẵn của ONLYOFFICE (thêm điền ngày, tháng, năm...).
+
 VIỆT HOÁ GIAO DIỆN
 - Bổ sung khoảng 4.900 dòng chữ còn tiếng Anh cho Văn bản, Bảng tính, Trình chiếu và PDF
   (menu, thanh công cụ, hộp thoại, thông báo lỗi...).
