@@ -325,6 +325,18 @@ function Install-AudioApp($P) {
 # ---------- Tim driver trong ruot cac goi Dell ----------
 # Catalog Dell ghi thieu ma phan cung cua nhieu goi (chipset, ME, the nho, van tay...),
 # nen mo tung goi con lai cua dung dong may va doc file INF that ben trong.
+function Get-Priority($P, [bool]$NoVga) {
+    # Thu tu uu tien: VGA, chipset, audio, chuot va ban phim, mang, roi cac loai khac
+    $c = "$($P.Category)"; $n = "$($P.Name)"
+    if ($P.Type -eq 'APAC') { return 3 }      # phan mem am thanh, ngay sau driver audio
+    if ($c -match 'Video|Graphics|Display' -or $n -match 'Graphics Driver') { if ($NoVga) { return 9 }; return 0 }   # goi VGA rat nang: khong thieu VGA thi de cuoi
+    if ($c -match 'Chipset') { return 1 }
+    if ($c -match 'Audio') { return 2 }
+    if ($c -match 'Mouse|Keyboard|Input' -or $n -match 'Touchpad|Keyboard|Mouse') { return 4 }
+    if ($c -match 'Network|Modem|Communications|Wireless' -or $n -match 'Wi-?Fi|Bluetooth|Ethernet|WLAN') { return 5 }
+    return 6
+}
+
 function Expand-DellPackage($P) {
     $dir = Join-Path $Work ($P.Id + '_x')
     try {
@@ -393,10 +405,11 @@ function Install-FromInside($P, $Result, [bool]$Last) {
 
 function Install-Remaining($Packages, $Result) {
     $seen = @{}
+    $noVga = (@(Get-Device | Where-Object { $_.Missing -and ($_.Ids -join ' ') -match '&CC_03|PCI\\CC_03' }).Count -eq 0)
     $queue = @($Packages | Where-Object { $_.Type -eq 'DRVR' -and $_.Sha256 -match '^[0-9A-Fa-f]{64}$' -and $_.Path -match '\.exe$' -and "$($_.Category) $($_.Name)" -notmatch '\bDocks?\b|Docking|Monitor' } |
         Sort-Object Fit, Date -Descending | Where-Object { -not $seen.ContainsKey($_.Name) -and ($seen[$_.Name] = 1) } |
         Where-Object { "$($Result[$_.Id])" -notlike 'Da cai*' } |
-        Sort-Object @{ E = { if ($_.Category -match 'Chipset') { 0 } else { 1 } } }, Size)
+        Sort-Object @{ E = { Get-Priority $_ $noVga } }, Size)
     foreach ($p in $queue) { $p | Add-Member -NotePropertyName InfText -NotePropertyValue @() -Force; $p | Add-Member -NotePropertyName Blind -NotePropertyValue $false -Force }
     $read = @()
     for ($n = 0; $n -lt $queue.Count; $n += 4) {
@@ -600,12 +613,12 @@ function Main {
         }
         if ($mode -eq 2) { $pick = $need } elseif ($mode -eq 1) { $pick = @($need | Where-Object { $_.Device.Missing }) } elseif ($mode -eq 4) { $pick = $audio } else { $pick = @() }
 
-        # Mot goi co the dung cho nhieu thiet bi. Chipset cai truoc, card mang cai sau cung.
+        # Mot goi co the dung cho nhieu thiet bi. Thu tu cai: xem Get-Priority.
         $seen = @{}
         $addApps = @(); if ($mode -ne 3) { $addApps = @($newApps | ForEach-Object { $_.Package }) }
         # Ung dung cai sau driver am thanh nhung truoc card mang, vi can mang de vao Microsoft Store
         $todo = @((@($pick | ForEach-Object { $_.Package }) + $addApps) | Where-Object { -not $seen.ContainsKey($_.Id) -and ($seen[$_.Id] = 1) } |
-            Sort-Object @{ E = { if ($_.Category -match 'Chipset') { 0 } elseif ($_.Type -eq 'APAC') { 2 } elseif ($_.Category -match 'Network|Modem|Communications') { 3 } else { 1 } } }, Name)
+            Sort-Object @{ E = { Get-Priority $_ $false } }, Name)
         $result = @{}
         if ($todo.Count) {
             $mb = [math]::Round((($todo | Measure-Object Size -Sum).Sum) / 1MB)
