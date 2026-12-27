@@ -1,0 +1,435 @@
+# Tu dong cai / cap nhat driver chinh hang cho may Dell - May tinh Tuan Duong
+# Cach dung (mo PowerShell, dan lenh roi Enter):
+#   irm https://tuanduongpc.com/i/dell | iex
+#
+# Nguon: catalog driver chinh thuc cua Dell (downloads.dell.com), dung nguon ma Dell Command Update su dung.
+# Moi goi deu duoc kiem tra ma bam SHA-256 trong catalog va chu ky so cua Dell truoc khi cai.
+# Khong tu cap nhat BIOS / firmware, chi bao khi co ban moi.
+
+& {
+$SelfUrl = "https://raw.githubusercontent.com/tuanduongpc-ui/onlyoffice-hienle/main/dell.ps1"
+$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+$is32on64 = [Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess
+if (-not $isAdmin -or $is32on64) {
+    $ps = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+    if ($is32on64) { $ps = "$env:SystemRoot\Sysnative\WindowsPowerShell\v1.0\powershell.exe" }
+    Write-Host "Can quyen quan tri. Bam 'Yes' o hop thoai de tiep tuc..." -ForegroundColor Yellow
+    $cmd = "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; irm '$SelfUrl' | iex"
+    try { Start-Process $ps -Verb RunAs -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", $cmd) -ErrorAction Stop }
+    catch { Write-Host "Chua duoc cap quyen quan tri, da dung lai." -ForegroundColor Red }
+    return
+}
+
+# ===== TUY CHINH =====
+$SoLuong  = 3      # so goi tai cung luc (goi Dell kha nang, co goi gan 1 GB)
+$PhutCho  = 30     # thoi gian cho toi da cho moi goi khi cai
+# =====================
+
+try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
+$ProgressPreference = 'SilentlyContinue'
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+[Net.ServicePointManager]::DefaultConnectionLimit = 16
+
+$Dell    = 'https://downloads.dell.com'
+$Agent   = 'Mozilla/5.0 (Windows NT 10.0) WindowsPowerShell/5.1'
+$Build   = [Environment]::OSVersion.Version.Build
+$Stamp   = Get-Date -Format 'yyyyMMdd-HHmmss'
+$Desktop = [Environment]::GetFolderPath('Desktop')
+$LogFile = Join-Path $Desktop "Dell-NhatKy-$Stamp.txt"
+$Report  = Join-Path $Desktop "Dell-BaoCao-$Stamp.html"
+$Work    = Join-Path $env:SystemRoot ('Temp\dell_' + [guid]::NewGuid().ToString('N'))
+$Mark    = 'HKLM:\SOFTWARE\TuanDuongPC\Dell'
+$script:NeedReboot = $false
+
+function Log([string]$Text, [string]$Color = 'Gray') {
+    Write-Host $Text -ForegroundColor $Color
+    try { Add-Content -LiteralPath $LogFile -Value ((Get-Date -Format 'HH:mm:ss') + '  ' + $Text) -Encoding UTF8 } catch {}
+}
+
+# ---------- Tai va kiem tra ----------
+function Get-DellUrl([string]$Path) {
+    if (-not $Path -or $Path -match '\.\.|:|^[\\/]') { throw "Duong dan catalog khong hop le: $Path" }
+    return "$Dell/$Path"
+}
+
+function Save-Url([string]$Url, [string]$File) {
+    for ($try = 1; $try -le 3; $try++) {
+        try {
+            $w = New-Object Net.WebClient; $w.Headers['User-Agent'] = $Agent
+            $w.DownloadFile($Url, $File); return
+        } catch { if ($try -eq 3) { throw }; Start-Sleep -Seconds (3 * $try) }
+    }
+}
+
+function Test-Sha256([string]$File, [string]$Want) {
+    return ($Want -match '^[0-9A-Fa-f]{64}$' -and (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash -eq $Want)
+}
+
+function Test-DellSigned([string]$File) {
+    $s = Get-AuthenticodeSignature -LiteralPath $File
+    return ("$($s.Status)" -eq 'Valid' -and $s.SignerCertificate -and $s.SignerCertificate.Subject -match '(^|,\s*)O="?Dell (Technologies )?Inc\.?"?(,|$)')
+}
+
+function Read-CabXml([string]$Cab) {
+    $dir = "$Cab.dir"
+    [void](New-Item -ItemType Directory -Path $dir -Force)
+    & expand.exe $Cab '-F:*' $dir | Out-Null
+    $f = @(Get-ChildItem -LiteralPath $dir -Recurse -File | Sort-Object Length -Descending)
+    if ($f.Count -eq 0) { throw 'Khong giai nen duoc catalog Dell.' }
+    $x = New-Object System.Xml.XmlDocument; $x.XmlResolver = $null
+    $x.Load($f[0].FullName)
+    return ,$x
+}
+
+# ---------- Doc catalog ----------
+function Get-Node($Node, [string]$Path) {
+    # Bo qua namespace cua Dell: 'A/B' -> con A, con B
+    $q = './' + ((($Path -split '/') | ForEach-Object { "*[local-name()='$_']" }) -join '/')
+    return ,@($Node.SelectNodes($q))
+}
+function Get-Text($Node, [string]$Path) {
+    $n = Get-Node $Node $Path
+    if ($n.Count) { return $n[0].InnerText.Trim() }
+    return ''
+}
+function Get-Sha256($Node) {
+    foreach ($h in (Get-Node $Node 'Cryptography/Hash')) { if ($h.GetAttribute('algorithm') -eq 'SHA256') { return $h.InnerText.Trim() } }
+    return ''
+}
+
+function Get-ModelCatalog([string]$Sku) {
+    $cab = Join-Path $Work 'index.cab'
+    Save-Url "$Dell/catalog/CatalogIndexPC.cab" $cab
+    if (-not (Test-DellSigned $cab)) { throw 'Catalog tai ve khong co chu ky hop le cua Dell, dung lai de an toan.' }
+    $index = Read-CabXml $cab
+    foreach ($g in (Get-Node $index.DocumentElement 'GroupManifest')) {
+        $hit = $false
+        foreach ($m in (Get-Node $g 'SupportedSystems/Brand/Model')) { if ($m.GetAttribute('systemID') -eq $Sku) { $hit = $true } }
+        if (-not $hit) { continue }
+        $i = (Get-Node $g 'ManifestInformation')[0]
+        $mcab = Join-Path $Work 'model.cab'
+        Save-Url (Get-DellUrl $i.GetAttribute('path')) $mcab
+        if (-not (Test-Sha256 $mcab (Get-Sha256 $i))) { throw 'Catalog cua dong may khong khop ma bam, dung lai.' }
+        return ,(Read-CabXml $mcab)
+    }
+    return $null
+}
+
+function Get-DeviceId($Device) {
+    # Chuyen ma trong catalog Dell thanh Hardware ID cua Windows
+    foreach ($p in (Get-Node $Device 'PCIInfo')) {
+        $v = $p.GetAttribute('vendorID'); $d = $p.GetAttribute('deviceID'); $sv = $p.GetAttribute('subVendorID'); $sd = $p.GetAttribute('subDeviceID')
+        if (-not $v -or -not $d) { continue }
+        if ($sv -and $sd) {
+            "PCI\VEN_$v&DEV_$d&SUBSYS_$sd$sv"
+            # Am thanh HD ghi nguoc: hang truoc, ma may sau
+            "HDAUDIO\FUNC_01&VEN_$v&DEV_$d&SUBSYS_$sv$sd"
+            "INTELAUDIO\FUNC_01&VEN_$v&DEV_$d&SUBSYS_$sv$sd"
+            # Am thanh SoundWire tren may doi moi: khoa rieng, xem Get-DeviceKey
+            "SOUNDWIRE:${v}:${d}:$sd$sv"
+        } else {
+            "PCI\VEN_$v&DEV_$d"
+            "HDAUDIO\FUNC_01&VEN_$v&DEV_$d"
+            "INTELAUDIO\FUNC_01&VEN_$v&DEV_$d"
+        }
+    }
+    foreach ($p in (Get-Node $Device 'PnPInfo')) {
+        $v = Get-Text $p 'PNPID'; $d = Get-Text $p 'PnPProductID'
+        if ($v -and $d) { "USB\VID_$v&PID_$d" }
+    }
+    foreach ($p in (Get-Node $Device 'Generic')) { $p.InnerText.Trim() }
+}
+
+function Get-DellPackage($Catalog) {
+    $arch = 'x64'
+    if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { $arch = 'arm64' } elseif (-not [Environment]::Is64BitOperatingSystem) { $arch = 'x86' }
+    $win = 'Windows 10'; if ($Build -ge 22000) { $win = 'Windows 11' }
+    foreach ($c in (Get-Node $Catalog.DocumentElement 'SoftwareComponent')) {
+        $type = ''; $t = Get-Node $c 'ComponentType'
+        if ($t.Count) { $type = $t[0].GetAttribute('value') }
+        if ($type -ne 'DRVR' -and $type -ne 'BIOS') { continue }
+        $fit = 0
+        foreach ($o in (Get-Node $c 'SupportedOperatingSystems/OperatingSystem')) {
+            if ($o.GetAttribute('osArch') -ne $arch) { continue }
+            $n = Get-Text $o 'Display'
+            if ($n -like "$win*") { $fit = 2 } elseif ($fit -lt 1 -and $win -eq 'Windows 11' -and $n -like 'Windows 10*') { $fit = 1 }
+        }
+        if ($type -eq 'DRVR' -and $fit -eq 0) { continue }
+        $date = [datetime]::MinValue
+        [void][datetime]::TryParse($c.GetAttribute('dateTime'), [Globalization.CultureInfo]::InvariantCulture, 'None', [ref]$date)
+        $url = ''; $info = Get-Node $c 'ImportantInfo'
+        if ($info.Count) { $url = $info[0].GetAttribute('URL') }
+        if ($url -notmatch '^https?://www\.dell\.com/') { $url = 'https://www.dell.com/support/home/' }
+
+        # Goi DCH ghi phien ban tung INF; goi doi cu dung chung phien ban goi
+        $infs = @()
+        if ($type -eq 'DRVR') {
+            $dch = Get-Node $c 'SupportedDCHDevices/Device'
+            if ($dch.Count) {
+                $infs = @(foreach ($d in $dch) {
+                    $k = $d.GetAttribute('infType')
+                    if ($k -ne 'base' -and $k -ne 'component') { continue }
+                    [pscustomobject]@{ Kind = $k; Version = $d.GetAttribute('version'); Ids = @(Get-DeviceId $d) }
+                })
+            } else {
+                $infs = @(foreach ($d in (Get-Node $c 'SupportedDevices/Device')) { [pscustomobject]@{ Kind = 'legacy'; Version = $c.GetAttribute('vendorVersion'); Ids = @(Get-DeviceId $d) } })
+            }
+        }
+        [pscustomobject]@{
+            Type = $type; Id = $c.GetAttribute('releaseID'); Name = (Get-Text $c 'Name/Display'); Category = (Get-Text $c 'Category/Display')
+            Version = $c.GetAttribute('vendorVersion'); DellVersion = $c.GetAttribute('dellVersion'); Date = $date; Fit = $fit
+            Path = $c.GetAttribute('path'); Size = [long]('0' + $c.GetAttribute('size')); Sha256 = (Get-Sha256 $c); Info = $url; Infs = $infs
+        }
+    }
+}
+
+# ---------- Thiet bi tren may ----------
+function Get-Device {
+    $codes = 1, 10, 18, 28, 31, 37, 39, 52
+    $drv = @{}
+    foreach ($x in @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction Stop)) { if ($x.DeviceID) { $drv[$x.DeviceID] = $x } }
+    foreach ($d in @(Get-CimInstance Win32_PnPEntity -ErrorAction Stop)) {
+        $code = [int]$d.ConfigManagerErrorCode
+        if ($code -eq 45 -or $code -eq 22) { continue }
+        $x = $drv["$($d.PNPDeviceID)"]
+        $ids = @(@($d.HardwareID) + @($d.CompatibleID) | Where-Object { $_ })
+        if ($ids.Count -eq 0) { continue }
+        $name = $d.Name; if (-not $name) { $name = 'Thiet bi khong xac dinh' }
+        [pscustomobject]@{
+            Name = $name; Id = $d.PNPDeviceID; Code = $code; Class = "$($d.PNPClass)"; Ids = $ids
+            Missing = (($codes -contains $code) -or ($d.Service -eq 'BasicDisplay' -and $d.PNPDeviceID -like 'PCI\*'))
+            Version = "$($x.DriverVersion)"; Inbox = ("$($x.DriverProviderName)" -eq 'Microsoft')
+        }
+    }
+}
+
+function ConvertTo-Version([string]$Text) {
+    $v = $null
+    if ([version]::TryParse($Text.Trim(), [ref]$v)) { return $v }
+    return $null
+}
+
+function Get-Marked([string]$Id) {
+    # Mot so goi ghi phien ban khac cach danh so cua driver, nen nho goi da cai de khong cai lap lai
+    try { return [bool](Get-ItemProperty -Path $Mark -Name $Id -ErrorAction Stop) } catch { return $false }
+}
+
+function Get-DeviceKey($Ids) {
+    $keys = @{}
+    foreach ($id in $Ids) {
+        $keys[$id.ToUpperInvariant()] = 1
+        $m = [regex]::Match($id, '^USB\\VID_\w{4}&PID_\w{4}', 'IgnoreCase')
+        if ($m.Success) { $keys[$m.Value.ToUpperInvariant()] = 1 }
+        # SNDW\CLASS_01&MAN_025D&PART_0711&...&SUBSYS_0C111028 hoac SOUNDWIRE\SDCA_06&MAN_025D&FUNC_1318&...
+        $m = [regex]::Match($id, '^(?:SNDW|SOUNDWIRE)\\.*MAN_(\w{4})&(?:PART|FUNC)_(\w{4}).*SUBSYS_?(\w{8})', 'IgnoreCase')
+        if ($m.Success) { $keys[("SOUNDWIRE:{0}:{1}:{2}" -f $m.Groups[1].Value, $m.Groups[2].Value, $m.Groups[3].Value).ToUpperInvariant()] = 1 }
+    }
+    return $keys
+}
+
+function Select-Package($Devices, $Packages) {
+    # Lap bang tra: Hardware ID -> goi
+    $map = @{}
+    foreach ($p in $Packages) {
+        if ($p.Type -ne 'DRVR' -or $p.Sha256 -notmatch '^[0-9A-Fa-f]{64}$' -or $p.Path -notmatch '\.exe$') { continue }
+        foreach ($i in $p.Infs) {
+            foreach ($id in $i.Ids) {
+                $k = $id.ToUpperInvariant()
+                if (-not $map.ContainsKey($k)) { $map[$k] = New-Object System.Collections.ArrayList }
+                [void]$map[$k].Add([pscustomobject]@{ Package = $p; Inf = $i })
+            }
+        }
+    }
+    foreach ($d in $Devices) {
+        $keys = Get-DeviceKey $d.Ids
+        $hits = @(foreach ($k in $keys.Keys) { if ($map.ContainsKey($k)) { $map[$k] } })
+        if (-not $d.Missing) { $hits = @($hits | Where-Object { $_.Package.Fit -eq 2 -and $_.Inf.Kind -ne 'component' -and $_.Package.Category -notmatch 'Storage|SATA|Serial ATA|RAID' }) }
+        if ($hits.Count -eq 0) { continue }
+        # Ban moi nhat: dung Windows truoc, roi phien ban INF, roi ngay phat hanh
+        $best = @($hits | Sort-Object @{ E = { $_.Package.Fit } }, @{ E = { $v = ConvertTo-Version $_.Inf.Version; if ($v) { $v } else { [version]'0.0' } } }, @{ E = { $_.Package.Date } } -Descending)[0]
+        $need = $d.Missing
+        if (-not $need) {
+            if (Get-Marked $best.Package.Id) { $need = $false }
+            elseif ($d.Inbox) { $need = ($d.Class -match '^(Net|MEDIA|Display|Bluetooth)$') }
+            else {
+                $have = ConvertTo-Version $d.Version; $want = ConvertTo-Version $best.Inf.Version
+                $need = ($have -and $want -and $want -gt $have)
+            }
+        }
+        [pscustomobject]@{ Device = $d; Package = $best.Package; NewVersion = $best.Inf.Version; Need = [bool]$need }
+    }
+}
+
+function Get-NewBios($Packages) {
+    $have = "$((Get-CimInstance Win32_BIOS).SMBIOSBIOSVersion)"
+    $b = @($Packages | Where-Object { $_.Type -eq 'BIOS' } | Sort-Object Date -Descending)
+    if ($b.Count -eq 0 -or -not $have) { return $null }
+    $x = ConvertTo-Version $have; $y = ConvertTo-Version $b[0].DellVersion
+    if ($x -and $y) { $newer = ($y -gt $x) } else { $newer = ("$have" -match '^A\d+$' -and $b[0].DellVersion -match '^A\d+$' -and [int]$b[0].DellVersion.Substring(1) -gt [int]$have.Substring(1)) }
+    if ($newer) { return [pscustomobject]@{ Have = $have; New = $b[0].DellVersion; Info = $b[0].Info } }
+    return $null
+}
+
+# ---------- Tai song song va cai ----------
+function Save-Package($Packages) {
+    $pool = [runspacefactory]::CreateRunspacePool(1, $SoLuong); $pool.Open()
+    try {
+        $run = @(foreach ($p in $Packages) {
+            $p | Add-Member -NotePropertyName File -NotePropertyValue (Join-Path $Work ($p.Id + '.exe')) -Force
+            $ps = [powershell]::Create(); $ps.RunspacePool = $pool
+            [void]$ps.AddScript({
+                param($Url, $File, $Agent)
+                for ($i = 0; $i -lt 3; $i++) {
+                    try { $w = New-Object Net.WebClient; $w.Headers['User-Agent'] = $Agent; $w.DownloadFile($Url, $File); return 'OK' } catch { $e = $_.Exception.Message; Start-Sleep -Seconds 3 }
+                }
+                return $e
+            }.ToString()).AddArgument((Get-DellUrl $p.Path)).AddArgument($p.File).AddArgument($Agent)
+            [pscustomobject]@{ PS = $ps; Handle = $ps.BeginInvoke(); Package = $p }
+        })
+        $n = 0
+        foreach ($x in $run) {
+            $r = ''; try { $r = "$(@($x.PS.EndInvoke($x.Handle))[0])" } catch { $r = $_.Exception.Message }
+            $x.PS.Dispose(); $n++
+            if ($r -eq 'OK') { Log "  [$n/$($run.Count)] Da tai $($x.Package.Name)" } else { Log "  [$n/$($run.Count)] Tai loi $($x.Package.Name): $r" 'Yellow' }
+        }
+    } finally { $pool.Close() }
+}
+
+function Install-Package($P) {
+    Log "  $($P.Name) $($P.Version)" 'White'
+    if (-not (Test-Path -LiteralPath $P.File)) { return 'Khong tai duoc' }
+    if (-not (Test-Sha256 $P.File $P.Sha256)) { Log '     Ma bam khong khop, bo qua.' 'Red'; return 'Ma bam khong khop, khong cai' }
+    if (-not (Test-DellSigned $P.File)) { Log '     Khong co chu ky hop le cua Dell, bo qua.' 'Red'; return 'Chu ky khong hop le, khong cai' }
+    $log = Join-Path $Work ($P.Id + '.log')
+    $proc = Start-Process -FilePath $P.File -ArgumentList '/s', "/l=`"$log`"" -PassThru -WindowStyle Hidden
+    $null = $proc.Handle     # can de doc duoc ma thoat
+    if (-not $proc.WaitForExit($PhutCho * 60000)) { Log "     Qua $PhutCho phut chua xong, chuyen goi khac." 'Yellow'; $script:NeedReboot = $true; return 'Cai qua lau, chua ro ket qua' }
+    $code = $proc.ExitCode
+    if (Test-Path -LiteralPath $log) { try { Add-Content -LiteralPath $LogFile -Value (Get-Content -LiteralPath $log -Raw) -Encoding UTF8 } catch {} }
+    if ($code -eq 0 -or $code -eq 2 -or $code -eq 6) {
+        try { if (-not (Test-Path $Mark)) { [void](New-Item -Path $Mark -Force) }; [void](New-ItemProperty -Path $Mark -Name $P.Id -Value (Get-Date -Format 'yyyy-MM-dd') -Force) } catch {}
+        if ($code -ne 0) { $script:NeedReboot = $true; Log '     => Da cai, can khoi dong lai' 'Green'; return 'Da cai, can khoi dong lai' }
+        Log '     => Da cai' 'Green'; return 'Da cai'
+    }
+    $why = 'Cai khong thanh cong'
+    if ($code -eq 3 -or $code -eq 5) { $why = 'Goi tu choi cai (khong hop may hoac da co ban bang / moi hon)' } elseif ($code -eq 4) { $why = 'Thieu phan mem can cai truoc' }
+    Log "     => $why (ma $code)" 'Yellow'
+    return "$why (ma $code)"
+}
+
+# ---------- Bao cao ----------
+function Write-Report($Plan, $Result, $After, $Bios, $Cs, $Serial) {
+    $e = { param($x) [Net.WebUtility]::HtmlEncode("$x") }
+    $rows = ''
+    $now = @{}; foreach ($d in $After) { $now[$d.Id] = $d }
+    foreach ($x in $Plan) {
+        $r = $Result[$x.Package.Id]; if (-not $r) { $r = 'Dang bang hoac moi hon ban cua Dell' }
+        $n = $now[$x.Device.Id]
+        $cls = 'ok'; if (($n -and $n.Missing) -or $r -notmatch '^(Da cai|Dang bang)') { $cls = 'bad' }
+        $rows += "<tr><td>$(& $e $x.Device.Name)<br><small>$(& $e $x.Package.Name)</small></td><td class='$cls'>$(& $e $r)</td><td>Truoc: $(& $e $x.Device.Version)<br>Sau: $(& $e $n.Version)<br>Dell: $(& $e $x.NewVersion)</td><td><a href='$(& $e $x.Package.Info)'>Trang Dell</a></td></tr>`n"
+    }
+    $has = @{}; foreach ($x in $Plan) { $has[$x.Device.Id] = 1 }
+    foreach ($d in @($After | Where-Object { $_.Missing -and -not $has.ContainsKey($_.Id) })) {
+        $rows += "<tr><td>$(& $e $d.Name)<br><small>$(& $e $d.Id)</small></td><td class='bad'>Con thieu, Dell khong co goi khop</td><td></td><td></td></tr>`n"
+    }
+    $biosLine = ''
+    if ($Bios) { $biosLine = "<p><b>Co BIOS moi:</b> $(& $e $Bios.Have) &rarr; $(& $e $Bios.New). <a href='$(& $e $Bios.Info)'>Xem tren trang Dell</a>. Can cam sac va tam dung BitLocker truoc khi cap nhat.</p>" }
+    $html = @"
+<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><title>Bao cao driver Dell</title><style>
+body{font:16px/1.5 'Segoe UI',sans-serif;max-width:1000px;margin:32px auto;padding:0 16px;color:#222}
+table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ddd;padding:10px;text-align:left;vertical-align:top}
+small{color:#666;word-break:break-all}.ok{color:#13773a}.bad{color:#b3261e}</style></head><body>
+<h1>Bao cao driver Dell</h1><p>May tinh Tuan Duong - $(Get-Date -Format 'dd/MM/yyyy HH:mm')</p>
+<p>May: $(& $e $Cs.Model)<br>Service Tag: $(& $e $Serial)<br>Windows build: $Build</p>$biosLine
+<table><tr><th>Thiet bi</th><th>Ket qua</th><th>Phien ban</th><th>Chi tiet</th></tr>
+$rows</table></body></html>
+"@
+    [IO.File]::WriteAllText($Report, $html, [Text.Encoding]::UTF8)
+}
+
+# ================= CHAY =================
+function Main {
+    Write-Host ''
+    Log '=== DRIVER CHINH HANG CHO MAY DELL - May tinh Tuan Duong ===' 'Cyan'
+    $cs = Get-CimInstance Win32_ComputerSystem
+    $serial = "$((Get-CimInstance Win32_BIOS).SerialNumber)"
+    if ("$($cs.Manufacturer)" -notmatch 'Dell|Alienware') {
+        Log "Day khong phai may Dell ($($cs.Manufacturer) $($cs.Model)). Hay dung: irm https://tuanduongpc.com/i/driver | iex" 'Yellow'; return
+    }
+    if ($Build -lt 10240) { Log 'Chi ho tro Windows 10 va 11.' 'Red'; return }
+    $sku = ("$($cs.SystemSKUNumber)".Trim() -replace '^0x', '').ToUpperInvariant()
+    Log "May: $($cs.Model) | Service Tag $serial | Ma he thong $sku | Windows build $Build"
+    if ($sku -notmatch '^[0-9A-F]{4}$') { Log 'Khong doc duoc ma he thong Dell. Hay dung: irm https://tuanduongpc.com/i/driver | iex' 'Yellow'; return }
+
+    [void](New-Item -ItemType Directory -Path $Work -Force)
+    try {
+        Log 'Dang tai catalog cua Dell...'
+        try { $catalog = Get-ModelCatalog $sku }
+        catch { Log "Khong dung duoc catalog Dell: $($_.Exception.Message)" 'Red'; Log 'Kiem tra mang, hoac dung: irm https://tuanduongpc.com/i/driver | iex' 'Yellow'; return }
+        if (-not $catalog) { Log 'Dell khong co catalog cho dong may nay (thuong la may qua cu). Hay dung: irm https://tuanduongpc.com/i/driver | iex' 'Yellow'; return }
+
+        $packages = @(Get-DellPackage $catalog)
+        $devices  = @(Get-Device)
+        $plan     = @(Select-Package $devices $packages)
+        $missing  = @($devices | Where-Object { $_.Missing })
+        $need     = @($plan | Where-Object { $_.Need })
+        $bios     = Get-NewBios $packages
+
+        Log "Catalog co $(@($packages | Where-Object { $_.Type -eq 'DRVR' }).Count) goi driver cho dong may nay." 'White'
+        Log "Thiet bi thieu hoac loi driver: $($missing.Count)" 'White'
+        foreach ($d in $missing) { $t = 'Dell khong co goi khop'; $q = @($need | Where-Object { $_.Device.Id -eq $d.Id }); if ($q.Count) { $t = $q[0].Package.Name }; Log "  - $($d.Name) (ma $($d.Code)) -> $t" }
+        $old = @($need | Where-Object { -not $_.Device.Missing })
+        Log "Driver co ban moi hon: $($old.Count)" 'White'
+        foreach ($x in $old) { Log "  - $($x.Device.Name): $($x.Device.Version) -> $($x.NewVersion)" }
+        if ($bios) { Log "Co BIOS moi: $($bios.Have) -> $($bios.New) (khong tu cap nhat, xem lien ket trong bao cao)" 'Yellow' }
+
+        $mode = 4
+        if ($need.Count) {
+            Write-Host ''
+            Write-Host '  1 = Chi cai driver con thieu (tu chon sau 15 giay)'
+            Write-Host '  2 = Cai driver con thieu + cap nhat driver cu'
+            Write-Host '  3 = Chi xuat bao cao, khong cai'
+            & choice.exe /C 123 /N /T 15 /D 1 /M '  Chon 1, 2 hoac 3: '
+            $mode = $LASTEXITCODE
+        }
+        if ($mode -eq 2) { $pick = $need } elseif ($mode -eq 1) { $pick = @($need | Where-Object { $_.Device.Missing }) } else { $pick = @() }
+
+        # Mot goi co the dung cho nhieu thiet bi. Chipset cai truoc, card mang cai sau cung.
+        $seen = @{}
+        $todo = @($pick | ForEach-Object { $_.Package } | Where-Object { -not $seen.ContainsKey($_.Id) -and ($seen[$_.Id] = 1) } |
+            Sort-Object @{ E = { if ($_.Category -match 'Chipset') { 0 } elseif ($_.Category -match 'Network|Modem|Communications') { 2 } else { 1 } } }, Name)
+        $result = @{}
+        if ($todo.Count) {
+            $mb = [math]::Round((($todo | Measure-Object Size -Sum).Sum) / 1MB)
+            $free = [math]::Round((Get-PSDrive ($env:SystemRoot.Substring(0, 1))).Free / 1MB)
+            if ($free -lt $mb * 3 + 1000) { Log "O dia con $free MB, can khoang $($mb * 3 + 1000) MB. Hay don bot roi chay lai." 'Red'; return }
+            Log 'Tao diem khoi phuc he thong...'
+            try { Checkpoint-Computer -Description 'Truoc khi cai driver Dell' -RestorePointType DEVICE_DRIVER_INSTALL -ErrorAction Stop -WarningAction Stop; Log '  Xong.' }
+            catch { Log "  Khong tao duoc, van tiep tuc: $($_.Exception.Message)" 'Yellow' }
+            Log "Dang tai $($todo.Count) goi, tong $mb MB..." 'Cyan'
+            Save-Package $todo
+            Log 'Dang cai, man hinh co the nhay va mang co the ngat vai giay...' 'Cyan'
+            foreach ($p in $todo) { $result[$p.Id] = Install-Package $p; Remove-Item -LiteralPath $p.File -Force -ErrorAction SilentlyContinue }
+            & pnputil.exe /scan-devices | Out-Null
+            Start-Sleep -Seconds 5
+        }
+        foreach ($x in $need) { if (-not $result.ContainsKey($x.Package.Id)) { $result[$x.Package.Id] = 'Co ban moi, chua cai' } }
+
+        $after = @(Get-Device)
+        Write-Report $plan $result $after $bios $cs $serial
+        $left = @($after | Where-Object { $_.Missing })
+        Write-Host ''
+        if ($left.Count) { Log "Con $($left.Count) thiet bi chua co driver. Chay tiep: irm https://tuanduongpc.com/i/driver | iex" 'Yellow' }
+        else { Log 'HOAN TAT: khong con thiet bi nao thieu driver.' 'Green' }
+        if ($script:NeedReboot) { Log 'Can KHOI DONG LAI may de dung driver moi.' 'Yellow' }
+        Log "Bao cao: $Report"
+        Start-Process $Report
+    } finally {
+        Remove-Item -LiteralPath $Work -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+try { Main } catch { Log "LOI: $($_.Exception.Message) (dong $($_.InvocationInfo.ScriptLineNumber))" 'Red' }
+[void](Read-Host 'Bam Enter de dong')
+}
+# HienLe-END

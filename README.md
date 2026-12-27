@@ -38,6 +38,14 @@ Quét thiết bị thiếu driver, tải song song từ Microsoft Update Catalog
 
 Máy chưa có mạng: chép [TuDongCapNhatDriver.bat](TuDongCapNhatDriver.bat) và thư mục `Drivers` (driver đã giải nén) vào USB, đặt cạnh nhau rồi chạy file `.bat`.
 
+## Driver chính hãng cho máy Dell (Windows 10 / 11)
+
+```powershell
+irm https://tuanduongpc.com/i/dell | iex
+```
+
+Lấy driver từ catalog chính thức của Dell theo đúng dòng máy, kiểm tra mã băm và chữ ký số của Dell trước khi cài. Chọn **1** cài driver còn thiếu, **2** thêm cập nhật driver cũ, **3** chỉ xuất báo cáo. Không tự cập nhật BIOS, chỉ báo khi có bản mới.
+
 ## Cấu hình Windows Update: chỉ driver và Microsoft Store
 
 ```powershell
