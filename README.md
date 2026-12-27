@@ -58,7 +58,7 @@ irm https://tuanduongpc.com/i/wifi | iex
 irm https://tuanduongpc.com/i/dell | iex
 ```
 
-Ưu tiên nguồn Dell. Cài xong mà còn thiết bị thiếu driver thì tự lấy tiếp từ Microsoft Update Catalog; riêng audio, phần mềm audio và touchpad chỉ dùng bản Dell. Lệnh mở bảng chọn gồm bản mới nhất của 6 nhóm: Audio, BIOS, Chipset, Mouse/Keyboard/Input, Network, Video. Driver ngoài 6 nhóm (vân tay/thẻ thông minh ControlVault, Intel RST…) chỉ hiện thêm khi máy đang thiếu đúng driver đó. Gói nên cài được tích sẵn; tích thêm hoặc bỏ bớt rồi bấm **Cai dat**. Mỗi gói đều được kiểm tra mã băm và chữ ký số của Dell trước khi cài. BIOS không bao giờ tích sẵn, chỉ cài khi cắm sạc, BitLocker tắt và bạn xác nhận. Báo cáo trên Desktop có link tải từng gói. Gói có trên trang web Dell mà catalog không có (Intel Chipset, NVIDIA MX250…) được khai báo trong `lib/dell-bosung.json`; gói không kèm mã băm thì chỉ cài khi chữ ký số Dell hợp lệ. Đã đối chiếu với trang Dell (riêng Windows 10 và 11): Latitude 3510, 3520, 3530, 5310, 5320, 5330, 5410, 5420, 5430, 5590; Latitude 5580 và Vostro 5391 (Windows 10).
+Xong việc, bấm **M** rồi Enter để quay lại menu, hoặc Enter để tắt cửa sổ (áp dụng cho mọi lệnh driver). Ưu tiên nguồn Dell. Cài xong mà còn thiết bị thiếu driver thì tự lấy tiếp từ Microsoft Update Catalog; riêng audio, phần mềm audio và touchpad chỉ dùng bản Dell. Lệnh mở bảng chọn gồm bản mới nhất của 6 nhóm: Audio, BIOS, Chipset, Mouse/Keyboard/Input, Network, Video. Driver ngoài 6 nhóm (vân tay/thẻ thông minh ControlVault, Intel RST…) chỉ hiện thêm khi máy đang thiếu đúng driver đó. Gói nên cài được tích sẵn; tích thêm hoặc bỏ bớt rồi bấm **Cai dat**. Mỗi gói đều được kiểm tra mã băm và chữ ký số của Dell trước khi cài. BIOS không bao giờ tích sẵn, chỉ cài khi cắm sạc, BitLocker tắt và bạn xác nhận. Báo cáo trên Desktop có link tải từng gói. Gói có trên trang web Dell mà catalog không có (Intel Chipset, NVIDIA MX250…) được khai báo trong `lib/dell-bosung.json`; gói không kèm mã băm thì chỉ cài khi chữ ký số Dell hợp lệ. Đã đối chiếu với trang Dell (riêng Windows 10 và 11): Latitude 3510, 3520, 3530, 5310, 5320, 5330, 5410, 5420, 5430, 5590; Latitude 5580 và Vostro 5391 (Windows 10).
 
 ## Driver chính hãng cho HP, Lenovo, ASUS, MSI, Gigabyte, Acer (Windows 10 / 11)
 
@@ -70,12 +70,12 @@ Tự nhận hãng máy, kể cả máy lắp ráp (xem theo bo mạch chủ). C�
 
 | Hãng | Cách lấy driver |
 |---|---|
-| HP | Bảng chọn có ô tích như Dell, lấy từ catalog HP (máy doanh nghiệp: EliteBook, ProBook, ZBook, EliteDesk, ProDesk). Chỉ dùng nguồn HP. Máy phổ thông (Pavilion, Victus, OMEN): bán tự động |
+| HP | Bảng chọn có ô tích như Dell, lấy từ catalog HP (máy doanh nghiệp: EliteBook, ProBook, ZBook, EliteDesk, ProDesk). HP không có thì bù từ Microsoft Update Catalog. Máy phổ thông (Pavilion, Victus, OMEN): bán tự động |
 | Lenovo | Tự động, từ catalog Lenovo System Update |
 | ASUS | Tự động, từ dữ liệu hỗ trợ của ASUS |
 | MSI, Gigabyte, Acer | Bán tự động: mở trang hãng, bạn tải gói, file tự giải nén và cài driver khớp máy |
 
-Trừ máy Dell và HP có catalog, lệnh này cài xong sẽ tự lấy tiếp driver còn thiếu từ Microsoft Update Catalog, rồi Wi-Fi, Bluetooth và audio. Không tự cập nhật BIOS. `lib/LSUClient-1.8.2.zip` là module [LSUClient](https://github.com/jantari/LSUClient) của jantari, giấy phép MIT.
+Cài xong, lệnh này tự lấy tiếp driver còn thiếu từ Microsoft Update Catalog; riêng driver audio và touchpad chỉ dùng bản của hãng. Máy Lenovo, ASUS, MSI, Gigabyte, Acer và HP phổ thông còn được cập nhật Wi-Fi, Bluetooth và phần mềm audio từ Microsoft Store. Không tự cập nhật BIOS. `lib/LSUClient-1.8.2.zip` là module [LSUClient](https://github.com/jantari/LSUClient) của jantari, giấy phép MIT.
 
 ## Cấu hình Windows Update: chỉ driver và Microsoft Store
 

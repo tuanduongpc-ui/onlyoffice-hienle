@@ -27,6 +27,7 @@ $PhutCho  = 30     # thoi gian cho toi da cho moi goi khi cai
 # =====================
 
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
+if ("$env:TD_MENU" -notmatch '^(dell|hang|driver|update)$') { $env:TD_MENU = 'dell' }     # noi quay lai khi bam M
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 [Net.ServicePointManager]::DefaultConnectionLimit = 16
@@ -787,7 +788,7 @@ function Main {
         Write-Report $plan $result $after $bios $cs $serial $apps $links
         $left = @($after | Where-Object { $_.Missing })
         Write-Host ''
-        if ($left.Count) { Log "Con $($left.Count) thiet bi thieu driver:" 'Yellow'; foreach ($d in $left) { Log "  - $($d.Name)  $($d.Id)" 'Yellow' }; Log 'Chay lai lenh de chon them goi, hoac tai theo link trong bao cao.' 'Cyan' }
+        if ($left.Count) { Log "Con $($left.Count) thiet bi thieu driver:" 'Yellow'; foreach ($d in $left) { Log "  - $($d.Name)  $($d.Id)" 'Yellow' }; Log 'Quay lai menu de chon them goi, hoac tai theo link trong bao cao.' 'Cyan' }
         else { Log 'HOAN TAT: khong con thiet bi nao thieu driver.' 'Green' }
         $own = @($left | Where-Object { Test-DellOnly $_ })
         if ($own.Count) { Log 'Audio va touchpad chi lay driver Dell, khong lay tu Microsoft Catalog.' 'Yellow' }
@@ -800,8 +801,25 @@ function Main {
     }
 }
 
+function Wait-End {
+    # Tra ve noi dung lenh ban dau neu nguoi dung muon quay lai menu, rong neu tat cua so
+    while ($true) {
+        Write-Host ''
+        Write-Host '  M roi Enter = quay lai menu' -ForegroundColor Cyan
+        Write-Host '  Enter       = tat cua so' -ForegroundColor Cyan
+        $a = "$(Read-Host '  Chon')".Trim()
+        if (-not $a) { return '' }
+        if ($a -ne 'M') { continue }
+        try { return "$(Invoke-RestMethod "https://raw.githubusercontent.com/tuanduongpc-ui/onlyoffice-hienle/main/$env:TD_MENU.ps1" -TimeoutSec 60 -ErrorAction Stop)" }
+        catch { Write-Host '  Khong tai lai duoc menu. Kiem tra mang roi bam M lan nua.' -ForegroundColor Yellow }
+    }
+}
+
 try { Main } catch { Log "LOI: $($_.Exception.Message) (dong $($_.InvocationInfo.ScriptLineNumber))" 'Red' }
 if ($script:Extra) { $env:TD_MODE = $script:Extra; irm "https://raw.githubusercontent.com/tuanduongpc-ui/onlyoffice-hienle/main/driver.ps1" | iex }
-else { [void](Read-Host 'Bam Enter de dong') }
+else {
+    $again = Wait-End
+    if ($again) { Clear-Host; $again | Invoke-Expression } elseif ($Host.Name -eq 'ConsoleHost') { exit }
+}
 }
 # HienLe-END

@@ -11,6 +11,10 @@ exit /b
 :run
 chcp 65001 >nul
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$t=[IO.File]::ReadAllText($env:SELF,[Text.Encoding]::UTF8); $m='#==='+'PS'+'==='; & ([scriptblock]::Create($t.Substring($t.IndexOf($m))))"
+if errorlevel 10 goto loi
+if errorlevel 9 (cls & goto run)
+if not errorlevel 1 exit /b
+:loi
 echo.
 pause
 exit /b
@@ -31,6 +35,7 @@ $TaoDiemKhoiPhuc = $true
 # =====================
 
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
+if ("$env:TD_MENU" -notmatch '^(dell|hang|driver|update)$') { $env:TD_MENU = 'driver' }     # noi quay lai khi bam M
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
@@ -43,14 +48,15 @@ $LogFile = Join-Path $Desktop "Driver-NhatKy-$Stamp.txt"
 $Report  = Join-Path $Desktop "Driver-BaoCao-$Stamp.html"
 $Work    = Join-Path $env:SystemRoot ('Temp\drv_' + [guid]::NewGuid().ToString('N'))
 $RawUrl = 'https://raw.githubusercontent.com/tuanduongpc-ui/onlyoffice-hienle/main'
-# Che do goi tu file khac: thieu (nhu muc 1, khong hien menu), bosung (chi bu tu Catalog, tru audio va touchpad), wifi, audio (chuyen sang hang truoc), audioapp, them (Wi-Fi + Bluetooth + audio). Rong = hien menu.
+# Che do goi tu file khac: thieu (nhu muc 1, khong hien menu), bosung (chi bu tu Catalog, tru audio va touchpad), bosungwifi (nhu bosung, them Wi-Fi/Bluetooth moi nhat va phan mem audio), wifi, audio (chuyen sang hang truoc), audioapp, them (Wi-Fi + Bluetooth + audio). Rong = hien menu.
 $CheDo = "$env:TD_MODE"; $env:TD_MODE = $null
+$ChinhHang = ($CheDo -match '^bosung')      # audio va touchpad bat buoc lay cua hang
 $script:Next = ''; $script:Restored = $false
 # Thanh phan am thanh rieng cua hang: may co cac thanh phan nay thi khong thay driver bang ban Realtek chung
 $AmThanhHang = 'Waves|MaxxAudio|Dolby|\bDTS\b|Nahimic|Bang ?& ?Olufsen|\bB&O\b|Harman|JBL|Sound ?Blaster|SmartAmp|Sonic Studio|Sonic Suite'
 $MaAmThanh   = '^(HDAUDIO|INTELAUDIO)\\FUNC_01&VEN_(?!8086|10DE|1002|1AEC)|^(SNDW|SOUNDWIRE)\\'
-# Che do 'bosung' (goi tu i/dell): chi bu driver con thieu tu Catalog; audio va touchpad bat buoc lay cua hang nen bo qua
-$MaTouchpad  = '^(ACPI|HID)\\(VEN_)?(DLL0|DELL&DEV_0|DELL0|DLL&DEV_0|SYN|ALP|ETD|ELAN|CRQ|CIRQ|GXTP|GDIX|MSFT0001)|PNP0C50|PNP0F[01]|UP:000D_U:0005'
+# Che do bosung (goi tu i/dell, i/hang): thiet bi audio va touchpad thi bo qua
+$MaTouchpad  = '^(ACPI|HID)\\(VEN_)?(DLL0|DELL&DEV_0|DELL0|DLL&DEV_0|SYN|ALP|ETD|ELAN|CRQ|CIRQ|GXTP|GDIX|MSFT0001|ASUE|ASUP|FTCS|PIXA)|PNP0C50|PNP0F[01]|UP:000D_U:0005'
 $MaTieng     = '^(HDAUDIO|INTELAUDIO|SNDW|SOUNDWIRE)\\|&CC_040[13]|&CC_0480|USB\\Class_01'
 $script:NeedReboot = $false
 # Driver touchpad khop ma SMBus cua chipset Intel/AMD (PCI\VEN_xxxx&DEV_xxxx&CC_0C05) cu the hon driver chipset,
@@ -85,7 +91,7 @@ function Get-MissingDevice {
             Name = $name
             Id   = $d.PNPDeviceID
             Code = $code
-            Hang = ($CheDo -eq 'bosung' -and ($d.PNPClass -match '^(MEDIA|AudioProcessingObject|Mouse)$' -or @(@($d.HardwareID) + @($d.CompatibleID) + @($d.PNPDeviceID) | Where-Object { $_ -match $MaTieng -or $_ -match $MaTouchpad }).Count -gt 0))
+            Hang = ($ChinhHang -and ($d.PNPClass -match '^(MEDIA|AudioProcessingObject|Mouse)$' -or @(@($d.HardwareID) + @($d.CompatibleID) + @($d.PNPDeviceID) | Where-Object { $_ -match $MaTieng -or $_ -match $MaTouchpad }).Count -gt 0))
             Ids  = @(Get-UsableId (@($d.HardwareID) + @($d.CompatibleID)))
         }
     }
@@ -127,7 +133,7 @@ function Test-InfMatch([string]$Path, $Ids) {
         'ARM64' { if ($txt -notmatch 'NTarm64') { return $false } }
         default { if ($txt -match 'NTamd64|NTarm' -and $txt -notmatch 'NTx86') { return $false } }
     }
-    if ($CheDo -eq 'bosung' -and $txt -match '(?im)^\s*Class\s*=\s*"?(MEDIA|Mouse|AudioProcessingObject)\b') { return $false }
+    if ($ChinhHang -and $txt -match '(?im)^\s*Class\s*=\s*"?(MEDIA|Mouse|AudioProcessingObject)\b') { return $false }
     if ($script:ChanTouchpad -and @($Ids).Count -and @($Ids)[0] -match $MaChipset -and $txt -match $HangTouchpad) { return $false }
     foreach ($id in $Ids) {
         if ($txt -match ('(?i)(?<![\w\\*])' + [regex]::Escape($id) + '(?![\w&])')) { return $true }
@@ -776,7 +782,8 @@ function Invoke-Extra([bool]$Wireless, [bool]$Audio, [bool]$Deep) {
     }
     if ($Audio) {
         Log 'Driver va phan mem quan ly audio' 'Cyan'
-        if ($Deep -and -not (Test-OemAudio)) {
+        $own = ($ChinhHang -or $CheDo -eq 'audioapp')      # cong cu cua hang goi: chi cai phan mem, khong thay driver audio
+        if ($Deep -and -not $own -and -not (Test-OemAudio)) {
             # Goi mo rong am thanh cua hang (MaxxAudio, Dolby...) chi Windows Update moi chon dung theo tung may
             Log '  Tim driver am thanh rieng cua hang qua Windows Update (co the mat vai phut)...'
             Invoke-WindowsUpdateDriver -Audio
@@ -784,7 +791,8 @@ function Invoke-Extra([bool]$Wireless, [bool]$Audio, [bool]$Deep) {
             Start-Sleep -Seconds 3
             if (@(Get-MissingDevice | Where-Object { $_.Id -like 'SWC\*' }).Count) { Invoke-WindowsUpdateDriver }
         }
-        $b = @(Get-InboxAudio)
+        $b = @(); if (-not $own) { $b = @(Get-InboxAudio) }
+        elseif (@(Get-InboxAudio).Count) { Log '  Am thanh dang dung driver co san cua Windows. Hay tai driver audio tu trang ho tro cua hang.' 'Yellow' }
         if ($b.Count) { Log '  Am thanh dang dung driver co san cua Windows, lay driver cua hang chip.'; '<h2>Driver audio</h2>' + (Get-ReportTable (@(Update-DeviceList $b) -join '') 'Phien ban') }
         $n = @(Get-MissingDevice).Count
         if ($b.Count -and $n) { Install-Round $CatalogRound | Out-Null }   # thanh phan am thanh moi hien ra
@@ -968,11 +976,11 @@ function Main {
 
     $script:ChanTouchpad = -not (Test-RealTouchpad)
     $wrong = @()
-    if ($CheDo -eq 'bosung') { $script:ChanTouchpad = $true } else { $wrong = @(Get-WrongSmbus) }     # bosung: cam moi goi touchpad cua Catalog, khong dung toi driver dang co
+    if ($ChinhHang) { $script:ChanTouchpad = $true } else { $wrong = @(Get-WrongSmbus) }     # bosung: cam moi goi touchpad cua Catalog, khong dung toi driver dang co
     foreach ($d in $wrong) { Log "  - NHAN NHAM: SMBus cua chipset dang dung driver touchpad '$($d.Name)'" 'Yellow' }
 
     $codec = @(Get-CimInstance Win32_PnPEntity | Where-Object { $_.PNPDeviceID -match $MaAmThanh }).Count
-    if ($CheDo -match '^(thieu|bosung)$') { $mode = 1 } else {
+    if ($CheDo -match '^(thieu|bosung|bosungwifi)$') { $mode = 1 } else {
     Write-Host ''
     Write-Host '  1 = Cai driver con thieu + Wi-Fi, Bluetooth moi nhat + phan mem audio (tu chon sau 15 giay)'
     Write-Host '  2 = Nhu muc 1 + cap nhat cac driver dang co (Microsoft Update Catalog)'
@@ -1007,7 +1015,7 @@ function Main {
             Log 'KHONG CO INTERNET (hoac trang Catalog bi chan).' 'Red'
             Log 'Cam dien thoai bat chia se mang qua USB, hoac chep driver mang da giai nen vao thu muc "Drivers" canh file TuDongCapNhatDriver.bat, roi chay lai.' 'Yellow'
         } else {
-            if ($CheDo -ne 'bosung' -and $script:ChanTouchpad -and ($need -or $wrong.Count) -and (Test-ChipsetSmbus)) { $hide = Start-HideWrongUpdate }
+            if (-not $ChinhHang -and $script:ChanTouchpad -and ($need -or $wrong.Count) -and (Test-ChipsetSmbus)) { $hide = Start-HideWrongUpdate }
             if ($wrong.Count) {
                 Log 'Sua SMBus bi nhan nham thanh touchpad' 'Cyan'
                 Repair-Smbus $wrong
@@ -1015,7 +1023,7 @@ function Main {
             }
             Log '[2/4] Microsoft Update Catalog' 'Cyan'
             if ($need) { Install-Round $CatalogRound }
-            if ($CheDo -eq 'bosung') { Log '[3/4] Bo qua Windows Update, vi co the cai de driver audio va touchpad cua hang.' 'Cyan' }
+            if ($ChinhHang) { Log '[3/4] Bo qua Windows Update, vi co the cai de driver audio va touchpad cua hang.' 'Cyan' }
             elseif (@(Get-MissingDevice).Count) {
                 Log '[3/4] Windows Update cho phan con thieu (co the mat vai phut)' 'Cyan'
                 Invoke-WindowsUpdateDriver
@@ -1029,7 +1037,7 @@ function Main {
             if ($CheDo -ne 'bosung') {
             $extra = @(Invoke-Extra (-not $all) $true) -join ''   # lua chon 2 da gom Wi-Fi va Bluetooth
             $am = Get-AudioMaker $cs $bb
-            if ($CheDo -eq 'thieu' -and $am -and -not $codec -and @(Get-CimInstance Win32_PnPEntity | Where-Object { $_.PNPDeviceID -match $MaAmThanh }).Count) {
+            if ($CheDo -match '^(thieu|bosungwifi)$' -and $am -and -not $codec -and @(Get-CimInstance Win32_PnPEntity | Where-Object { $_.PNPDeviceID -match $MaAmThanh }).Count) {
                 # Chip am thanh vua hien ra sau khi cai driver Intel: quay lai lay driver audio cua hang
                 Log 'Chip am thanh vua hien ra, se lay driver audio cua hang.' 'Cyan'; $script:Next = $am
             } elseif ($am -and -not (Test-OemAudio)) { Log 'May nay co the co am thanh rieng cua hang (MaxxAudio, Dolby...). De cai, chay: irm https://tuanduongpc.com/i/audio | iex' 'Yellow' }
@@ -1039,7 +1047,7 @@ function Main {
         Complete-HideWrongUpdate $hide
         $after = @(Get-MissingDevice)
         Log '[4/4] Nguon chinh hang cho phan con thieu' 'Cyan'
-        if ($CheDo -eq 'bosung') { foreach ($d in @($after | Where-Object { $_.Hang })) { Log "  $($d.Name): audio hoac touchpad, chi lay ban chinh hang. Khoi dong lai may roi chay lai lenh cua hang." 'Yellow' } }
+        if ($ChinhHang) { foreach ($d in @($after | Where-Object { $_.Hang })) { Log "  $($d.Name): audio hoac touchpad, chi lay ban chinh hang. Khoi dong lai may roi quay lai menu, hoac tai tu trang ho tro cua hang." 'Yellow' } }
         elseif ($after.Count) { Install-OfficialTool $after $oem } else { Log '  Khong con thiet bi nao thieu.' }
         Write-Report @($before + @($wrong | Where-Object { $script:Source.ContainsKey($_.Id) -and @($before | ForEach-Object { $_.Id }) -notcontains $_.Id })) $after $cs $bios $oem $updated $extra
 
@@ -1057,4 +1065,12 @@ function Main {
 if (-not $env:DRV_TEST) {
     try { Main } catch { Log "LOI: $($_.Exception.Message) (dong $($_.InvocationInfo.ScriptLineNumber))" 'Red' }
 }
-if (-not $env:DRV_TEST -and $script:Next) { $env:TD_ONLY = 'audio'; Invoke-RestMethod "$RawUrl/$($script:Next).ps1" | Invoke-Expression }
+if (-not $env:DRV_TEST) {
+    if ($script:Next) { $env:TD_ONLY = 'audio'; Invoke-RestMethod "$RawUrl/$($script:Next).ps1" | Invoke-Expression }
+    else {
+        Write-Host ''
+        Write-Host '  M roi Enter = quay lai menu' -ForegroundColor Cyan
+        Write-Host '  Enter       = tat cua so' -ForegroundColor Cyan
+        if ("$(Read-Host '  Chon')".Trim() -eq 'M') { exit 9 } else { exit 0 }     # ma 9: phan lenh .bat chay lai tu dau
+    }
+}

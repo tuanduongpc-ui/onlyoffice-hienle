@@ -26,6 +26,7 @@ if (-not $isAdmin -or $is32on64) {
 }
 
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
+if ("$env:TD_MENU" -notmatch '^(dell|hang|driver|update)$') { $env:TD_MENU = 'hang' }     # noi quay lai khi bam M
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
@@ -43,6 +44,12 @@ $Only = "$env:TD_ONLY"; $env:TD_ONLY = $null          # 'audio' = chi xu ly am t
 $script:Extra = ''; $script:Links = ''; $script:HpOs = 'Windows'
 $AmThanhHang = 'Waves|MaxxAudio|Dolby|\bDTS\b|Nahimic|Bang ?& ?Olufsen|\bB&O\b|Harman|JBL|Sound ?Blaster|SmartAmp|Sonic Studio|Sonic Suite'
 $MaAmThanh   = '^(HDAUDIO|INTELAUDIO)\\FUNC_01&VEN_(?!8086|10DE|1002|1AEC)|^(SNDW|SOUNDWIRE)\\'
+$MaTouchpad  = '^(ACPI|HID)\\(VEN_)?(DLL0|DELL&DEV_0|DELL0|DLL&DEV_0|SYN|ALP|ETD|ELAN|CRQ|CIRQ|GXTP|GDIX|MSFT0001|ASUE|ASUP|FTCS|PIXA)|PNP0C50|PNP0F[01]|UP:000D_U:0005'
+$MaTieng     = '^(HDAUDIO|INTELAUDIO|SNDW|SOUNDWIRE)\\|&CC_040[13]|&CC_0480|USB\\Class_01'
+function Test-ChinhHang($Dev) {
+    # Audio va touchpad bat buoc dung driver cua hang, khong lay tu Microsoft Catalog
+    return ($Dev.Class -match '^(MEDIA|AudioProcessingObject|Mouse)$' -or @(@($Dev.Ids) + @($Dev.Id) | Where-Object { $_ -match $MaTieng -or $_ -match $MaTouchpad }).Count -gt 0)
+}
 function Test-OemAudio {
     foreach ($x in @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction SilentlyContinue)) {
         if ("$($x.DeviceClass)" -notmatch '^(MEDIA|SOFTWARECOMPONENT|AUDIOPROCESSINGOBJECT)$') { continue }
@@ -197,7 +204,7 @@ function Show-Picker($List, [string]$Title, [string]$WebUrl) {
         $ans = $f.ShowDialog()
         $sel = @(); if ("$ans" -eq 'OK') { $sel = @(foreach ($i in $lv.Items) { if ($i.Checked -and $i.Tag.Note -ne 'Chi tai thu cong') { $i.Tag } }) }
         $f.Dispose()
-        return [pscustomobject]@{ Items = $sel }
+        return [pscustomobject]@{ Items = $sel; Go = ("$ans" -eq 'OK') }
     } catch { Log "Khong mo duoc bang chon: $($_.Exception.Message)" 'Yellow'; return $null }
 }
 
@@ -473,12 +480,13 @@ function Invoke-HpPick([string]$Board, [string]$Model, $Devices) {
 
     Log "Mo bang chon $($show.Count) goi HP. Tich goi can cai roi bam Cai dat..." 'Cyan'
     $box = @(Show-Picker $show "Driver HP - $Model" 'https://support.hp.com/drivers')[-1]
-    if ($box) { $todo = @($box.Items) }
+    $go = $false      # co cho cai hay chi xem
+    if ($box) { $todo = @($box.Items); $go = $box.Go }
     else {
         Write-Host "  1 = Cai $(@($show | Where-Object { $_.Tick }).Count) goi may dang thieu"; Write-Host '  2 = Chi xem danh sach, khong cai'
-        $todo = @(); if ((Read-Choice '12' '1') -eq 1) { $todo = @($show | Where-Object { $_.Tick }) }
+        $todo = @(); if ((Read-Choice '12' '1') -eq 1) { $go = $true; $todo = @($show | Where-Object { $_.Tick }) }
     }
-    $script:Extra = 'khong'      # chi dung nguon HP
+    $script:Extra = 'khong'; if ($go) { $script:Extra = 'bosung' }      # HP khong co thi bu tu Microsoft Catalog, tru audio va touchpad
     $result = @{}
     foreach ($p in @($todo | Where-Object { $_.Type -eq 'BIOS' })) {
         $why = Confirm-Bios $p
@@ -756,11 +764,11 @@ function Install-Downloaded($File, $Devices) {
 function Invoke-Manual([string]$Maker, [string]$Url, [string]$Search, $Devices) {
     $miss = @($Devices | Where-Object { $_.Missing })
     Write-Host ''
-    Write-Host "  1 = Tu dong hoan toan: lay driver tu Microsoft Update Catalog (nen thu truoc)"
-    Write-Host "  2 = Lay driver tu trang $($Maker): ban tai goi can dung, file tu cai"
+    Write-Host "  1 = Tu dong: lay driver con thieu tu Microsoft Update Catalog, tru audio va touchpad (nen thu truoc)"
+    Write-Host "  2 = Lay driver tu trang $($Maker): ban tai goi can dung, file tu cai (dung cho audio, touchpad)"
     Write-Host '  3 = Thoat'
     $m = Read-Choice '123' '1'
-    if ($m -eq 1) { return 'driver' }
+    if ($m -eq 1) { return 'bosungwifi' }
     if ($m -ne 2) { return '' }
     New-RestorePoint
     $from = Get-DownloadFolder; $start = Get-Date; $seen = @{}
@@ -881,7 +889,11 @@ function Main {
         Write-Report $before $after $maker "$model $board" $serial $url
         $left = @($after | Where-Object { $_.Missing })
         Write-Host ''
-        if ($left.Count -and -not $Only -and $script:Extra -ne 'khong') { Log "Con $($left.Count) thiet bi, tu dong lay tiep tu Microsoft Update Catalog..." 'Cyan' } elseif ($left.Count) { Log "Con $($left.Count) thiet bi chua co driver. Chay tiep: $Catalog" 'Yellow' } else { Log 'HOAN TAT: khong con thiet bi nao thieu driver.' 'Green' }
+        $own = @($left | Where-Object { Test-ChinhHang $_ })
+        if ($left.Count) { Log "Con $($left.Count) thiet bi chua co driver:" 'Yellow'; foreach ($d in $left) { Log "  - $($d.Name)  $($d.Id)" 'Yellow' } } else { Log 'HOAN TAT: khong con thiet bi nao thieu driver.' 'Green' }
+        if ($own.Count) { Log 'Audio va touchpad chi lay driver cua hang, khong lay tu Microsoft Catalog.' 'Yellow' }
+        if ($script:Extra -eq 'bosung' -and $left.Count -le $own.Count) { $script:Extra = 'khong' }
+        if (-not $Only -and $script:Extra -ne 'khong') { $t = 'Chuyen sang kiem tra Wi-Fi, Bluetooth va phan mem audio...'; if ($left.Count -gt $own.Count) { $t = 'Chuyen sang Microsoft Update Catalog cho phan con lai...' }; Log $t 'Cyan' }
         if ($script:NeedReboot) { Log 'Can KHOI DONG LAI may de dung driver moi.' 'Yellow' }
         Log "Bao cao: $Report"
         Start-Process $Report
@@ -891,13 +903,31 @@ function Main {
     }
     if ($Only -eq 'audio') { return 'audioapp' }
     if ($script:Extra -eq 'khong') { return '' }
-    return 'thieu'
+    if ($script:Extra -eq 'bosung') { return 'bosung' }
+    return 'bosungwifi'
+}
+
+function Wait-End {
+    # Tra ve noi dung lenh ban dau neu nguoi dung muon quay lai menu, rong neu tat cua so
+    while ($true) {
+        Write-Host ''
+        Write-Host '  M roi Enter = quay lai menu' -ForegroundColor Cyan
+        Write-Host '  Enter       = tat cua so' -ForegroundColor Cyan
+        $a = "$(Read-Host '  Chon')".Trim()
+        if (-not $a) { return '' }
+        if ($a -ne 'M') { continue }
+        try { return "$(Invoke-RestMethod "https://raw.githubusercontent.com/tuanduongpc-ui/onlyoffice-hienle/main/$env:TD_MENU.ps1" -TimeoutSec 60 -ErrorAction Stop)" }
+        catch { Write-Host '  Khong tai lai duoc menu. Kiem tra mang roi bam M lan nua.' -ForegroundColor Yellow }
+    }
 }
 
 $go = ''
 try { $go = "$(@(Main)[-1])" } catch { Log "LOI: $($_.Exception.Message) (dong $($_.InvocationInfo.ScriptLineNumber))" 'Red' }
 if ($go -eq 'dell' -or $go -eq 'driver') { if ($Only -and $go -eq 'dell') { $env:TD_ONLY = $Only }; Invoke-RestMethod "$Raw/$go.ps1" | Invoke-Expression }
-elseif ($go -eq 'thieu' -or $go -eq 'audioapp') { $env:TD_MODE = $go; Invoke-RestMethod "$Raw/driver.ps1" | Invoke-Expression }
-else { [void](Read-Host 'Bam Enter de dong') }
+elseif ($go -match '^(bosung|bosungwifi|audioapp)$') { $env:TD_MODE = $go; Invoke-RestMethod "$Raw/driver.ps1" | Invoke-Expression }
+else {
+    $again = Wait-End
+    if ($again) { Clear-Host; $again | Invoke-Expression } elseif ($Host.Name -eq 'ConsoleHost') { exit }
+}
 }
 # HienLe-END

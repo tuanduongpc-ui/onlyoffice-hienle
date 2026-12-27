@@ -22,6 +22,21 @@ if (-not $isAdmin -or $is32on64) {
     return
 }
 
+$env:TD_MENU = 'update'
+function Wait-End {
+    # Tra ve noi dung lenh ban dau neu nguoi dung muon quay lai menu, rong neu tat cua so
+    while ($true) {
+        Write-Host ''
+        Write-Host '  M roi Enter = quay lai menu' -ForegroundColor Cyan
+        Write-Host '  Enter       = tat cua so' -ForegroundColor Cyan
+        $a = "$(Read-Host '  Chon')".Trim()
+        if (-not $a) { return '' }
+        if ($a -ne 'M') { continue }
+        try { return "$(Invoke-RestMethod "https://raw.githubusercontent.com/tuanduongpc-ui/onlyoffice-hienle/main/$env:TD_MENU.ps1" -TimeoutSec 60 -ErrorAction Stop)" }
+        catch { Write-Host '  Khong tai lai duoc menu. Kiem tra mang roi bam M lan nua.' -ForegroundColor Yellow }
+    }
+}
+
 $WU     = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
 $AU     = "$WU\AU"
 $UX     = 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings'
@@ -187,6 +202,7 @@ try {
 } catch {
     Write-Host "LOI: $($_.Exception.Message) (dong $($_.InvocationInfo.ScriptLineNumber))" -ForegroundColor Red
 }
-[void](Read-Host 'Bam Enter de dong')
+$again = Wait-End
+    if ($again) { Clear-Host; $again | Invoke-Expression } elseif ($Host.Name -eq 'ConsoleHost') { exit }
 }
 # HienLe-END
