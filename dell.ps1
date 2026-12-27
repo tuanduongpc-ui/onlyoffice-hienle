@@ -413,7 +413,7 @@ function Install-Package($P, [switch]$Force) {
 
 # ---------- Bao cao ----------
 function Get-LinkTable($Catalog) {
-    # Tat ca goi trong catalog cua dong may, chia theo nhom cua Dell, kem link tai truc tiep
+    # Goi moi nhat trong catalog cua dong may, chia theo nhom cua Dell, kem link tai truc tiep
     $e = { param($x) [Net.WebUtility]::HtmlEncode("$x") }
     $all = @(foreach ($c in (Get-Node $Catalog.DocumentElement 'SoftwareComponent')) {
         try { $url = [uri]::EscapeUriString((Get-DellUrl $c.GetAttribute('path'))) } catch { continue }
@@ -427,12 +427,16 @@ function Get-LinkTable($Catalog) {
         if ($info -notmatch '^https?://www\.dell\.com/') { $info = '' }
         [pscustomobject]@{ Type = $type; Kind = $kind; Category = $group; Name = (Get-Text $c 'Name/Display'); Version = $c.GetAttribute('vendorVersion'); Date = $date; Size = [long]('0' + $c.GetAttribute('size')); Os = $os; Url = $url; Info = $info }
     })
-    $html = "<h2 id='tai'>Link tai tu Dell: tat ca $($all.Count) goi cua dong may nay</h2><p>Bam ten goi de tai thang tu downloads.dell.com, tai xong mo file .exe de cai. Cung ten thi ban moi nhat nam tren.</p>`n"
+    # Moi ten goi chi giu ban moi nhat; uu tien ban ho tro dung Windows dang dung, de khong hien nham ban chi danh cho Windows khac
+    $win = 'Windows 10'; if ($Build -ge 22000) { $win = 'Windows 11' }
+    $seen = @{}
+    $all = @($all | Sort-Object @{ E = { [int]($_.Os -eq '' -or $_.Os -match $win) } }, Date -Descending | Where-Object { $k = $_.Category + '|' + $_.Name; -not $seen.ContainsKey($k) -and ($seen[$k] = 1) })
+    $html = "<h2 id='tai'>Link tai tu Dell: $($all.Count) goi moi nhat cua dong may nay</h2><p>Bam ten goi de tai thang tu downloads.dell.com, tai xong mo file .exe de cai.</p>`n"
     $groups = @($all | Group-Object Category | Sort-Object @{ E = { @($_.Group | ForEach-Object { Get-Priority $_ } | Sort-Object)[0] } }, Name)
     $html += '<p>' + (@(for ($i = 0; $i -lt $groups.Count; $i++) { "<a href='#n$i'>$(& $e $groups[$i].Name)</a> ($($groups[$i].Count))" }) -join ' &middot; ') + "</p>`n"
     for ($i = 0; $i -lt $groups.Count; $i++) {
         $html += "<h3 id='n$i'>$(& $e $groups[$i].Name)</h3><table><tr><th>Goi</th><th>Phien ban</th><th>Ngay</th><th>Dung luong</th><th>Windows</th></tr>`n"
-        foreach ($p in @($groups[$i].Group | Sort-Object Name, @{ E = 'Date'; Descending = $true })) {
+        foreach ($p in @($groups[$i].Group | Sort-Object Name)) {
             $d = ''; if ($p.Date -gt [datetime]::MinValue) { $d = $p.Date.ToString('dd/MM/yyyy') }
             $size = "$([math]::Round($p.Size / 1MB)) MB"; if ($p.Size -lt 1MB) { $size = '< 1 MB' }
             $more = ''; if ($p.Info) { $more = " - <a href='$(& $e $p.Info)'>trang Dell</a>" }
@@ -590,7 +594,7 @@ function Main {
         Write-Report $plan $result $after $bios $cs $serial $apps $links
         $left = @($after | Where-Object { $_.Missing })
         Write-Host ''
-        if ($left.Count) { Log "Con $($left.Count) thiet bi thieu driver:" 'Yellow'; foreach ($d in $left) { Log "  - $($d.Name)  $($d.Id)" 'Yellow' }; Log 'Bao cao co link tai tat ca goi Dell cua dong may nay, chia theo nhom.' 'Cyan' }
+        if ($left.Count) { Log "Con $($left.Count) thiet bi thieu driver:" 'Yellow'; foreach ($d in $left) { Log "  - $($d.Name)  $($d.Id)" 'Yellow' }; Log 'Bao cao co link tai goi Dell moi nhat cua dong may nay, chia theo nhom.' 'Cyan' }
         else { Log 'HOAN TAT: khong con thiet bi nao thieu driver.' 'Green' }
         if ($script:NeedReboot) { Log 'Can KHOI DONG LAI may de dung driver moi.' 'Yellow' }
         Log "Bao cao: $Report"
