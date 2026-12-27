@@ -14,7 +14,8 @@ if (-not $isAdmin -or $is32on64) {
     $ps = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
     if ($is32on64) { $ps = "$env:SystemRoot\Sysnative\WindowsPowerShell\v1.0\powershell.exe" }
     Write-Host "Can quyen quan tri. Bam 'Yes' o hop thoai de tiep tuc..." -ForegroundColor Yellow
-    $cmd = "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; irm '$SelfUrl' | iex"
+    $pre = ''; if ("$env:TD_ONLY" -eq 'audio') { $pre = "`$env:TD_ONLY='audio'; " }
+    $cmd = $pre + "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; irm '$SelfUrl' | iex"
     try { Start-Process $ps -Verb RunAs -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", $cmd) -ErrorAction Stop }
     catch { Write-Host "Chua duoc cap quyen quan tri, da dung lai." -ForegroundColor Red }
     return
@@ -40,6 +41,9 @@ $Report  = Join-Path $Desktop "Dell-BaoCao-$Stamp.html"
 $Work    = Join-Path $env:SystemRoot ('Temp\dell_' + [guid]::NewGuid().ToString('N'))
 $Mark    = 'HKLM:\SOFTWARE\TuanDuongPC\Dell'
 $script:NeedReboot = $false
+$Only = "$env:TD_ONLY"; $env:TD_ONLY = $null          # 'audio' = chi xu ly am thanh
+$script:Extra = ''
+if ($Only -eq 'audio') { $script:Extra = 'audioapp' }
 
 function Log([string]$Text, [string]$Color = 'Gray') {
     Write-Host $Text -ForegroundColor $Color
@@ -147,14 +151,15 @@ function Get-DellPackage($Catalog) {
     foreach ($c in (Get-Node $Catalog.DocumentElement 'SoftwareComponent')) {
         $type = ''; $t = Get-Node $c 'ComponentType'
         if ($t.Count) { $type = $t[0].GetAttribute('value') }
-        if ($type -ne 'DRVR' -and $type -ne 'BIOS') { continue }
+        # APAC = ung dung; chi lay phan mem quan ly am thanh (MaxxAudio, Dolby, Realtek Console...)
+        if ($type -ne 'DRVR' -and $type -ne 'BIOS' -and -not ($type -eq 'APAC' -and (Get-Text $c 'Category/Display') -match 'Audio')) { continue }
         $fit = 0
         foreach ($o in (Get-Node $c 'SupportedOperatingSystems/OperatingSystem')) {
             if ($o.GetAttribute('osArch') -ne $arch) { continue }
             $n = Get-Text $o 'Display'
             if ($n -like "$win*") { $fit = 2 } elseif ($fit -lt 1 -and $win -eq 'Windows 11' -and $n -like 'Windows 10*') { $fit = 1 }
         }
-        if ($type -eq 'DRVR' -and $fit -eq 0) { continue }
+        if ($type -ne 'BIOS' -and $fit -eq 0) { continue }
         $date = [datetime]::MinValue
         [void][datetime]::TryParse($c.GetAttribute('dateTime'), [Globalization.CultureInfo]::InvariantCulture, 'None', [ref]$date)
         $url = ''; $info = Get-Node $c 'ImportantInfo'
@@ -260,6 +265,62 @@ function Select-Package($Devices, $Packages) {
     }
 }
 
+# ---------- Am thanh ----------
+function Get-AudioApp($Devices, $Packages) {
+    # Phan mem am thanh Dell cung cap cho dung dong may nay, moi loai lay ban moi nhat
+    $ids = @($Devices | Where-Object { $_.Class -eq 'MEDIA' -or ($_.Ids -join ' ') -match 'HDAUDIO\\|INTELAUDIO\\|SNDW\\|SOUNDWIRE\\' } | ForEach-Object { $_.Ids; $_.Name }) -join ' '
+    $store = @()
+    try { $store = @(Get-AppxPackage -AllUsers -ErrorAction Stop | ForEach-Object { "$($_.Name)" }) } catch { try { $store = @(Get-AppxPackage | ForEach-Object { "$($_.Name)" }) } catch {} }
+    $seen = @{}
+    foreach ($p in @($Packages | Where-Object { $_.Type -eq 'APAC' -and $_.Sha256 -match '^[0-9A-Fa-f]{64}$' -and $_.Path -match '\.exe$' } | Sort-Object Fit, Date -Descending)) {
+        $kind = ''
+        foreach ($k in 'Maxx', 'Waves', 'Dolby', 'Realtek', 'Cirrus', 'Nahimic') { if ($p.Name -match $k) { $kind = $k; break } }
+        if ($kind -eq 'Waves') { $kind = 'Maxx' }
+        if (-not $kind) { $kind = $p.Name }
+        if ($seen.ContainsKey($kind)) { continue }
+        $seen[$kind] = 1
+        # May dung chip Cirrus Logic khong ho tro MaxxAudio
+        if ($kind -eq 'Maxx' -and $ids -match 'VEN_1013|Cirrus' -and $ids -notmatch 'VEN_10EC|MAN_025D|Realtek') { continue }
+        $have = @($store | Where-Object { $_ -match $kind }).Count -gt 0 -or (Get-Marked $p.Id)
+        [pscustomobject]@{ Package = $p; Installed = $have }
+    }
+}
+
+function Get-StoreId([string]$Dir) {
+    # Mot so goi cua Dell chi dan sang Microsoft Store: tim ma ung dung trong goi
+    foreach ($f in @(Get-ChildItem -LiteralPath $Dir -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Length -lt 30MB })) {
+        $b = [IO.File]::ReadAllBytes($f.FullName)
+        foreach ($t in [Text.Encoding]::ASCII.GetString($b), [Text.Encoding]::Unicode.GetString($b)) {
+            $m = [regex]::Match($t, '(?:ProductId=|/detail/|/p/[\w-]+/)(9[0-9A-Z]{11})(?![0-9A-Z])', 'IgnoreCase')
+            if ($m.Success) { return $m.Groups[1].Value.ToUpperInvariant() }
+        }
+    }
+    return ''
+}
+
+function Install-AudioApp($P) {
+    Log "  $($P.Name) $($P.Version)" 'White'
+    $bad = Test-Package $P
+    if ($bad) { return $bad }
+    $dir = Join-Path $Work ($P.Id + '_app')
+    try {
+        $x = Start-Process -FilePath $P.File -ArgumentList '/s', "/e=`"$dir`"" -PassThru -WindowStyle Hidden
+        [void]$x.WaitForExit(5 * 60000)
+    } catch {}
+    $id = ''
+    if ((Test-Path -LiteralPath $dir) -and -not @(Get-ChildItem -LiteralPath $dir -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -match '^\.(appx|appxbundle|msix|msixbundle)$' }).Count) { $id = Get-StoreId $dir }
+    if (-not $id) { return (Install-Package $P) }
+
+    Log "     Ung dung nay nam tren Microsoft Store (ma $id)"
+    if (Get-Command winget.exe -ErrorAction SilentlyContinue) {
+        & winget.exe install --id $id --source msstore --silent --accept-package-agreements --accept-source-agreements | Out-Host
+        if ($LASTEXITCODE -eq 0) { Set-Marked $P.Id; Log '     => Da cai' 'Green'; return 'Da cai tu Microsoft Store' }
+        Log "     winget khong cai duoc (ma $LASTEXITCODE), mo Microsoft Store." 'Yellow'
+    }
+    Start-Process explorer.exe -ArgumentList "ms-windows-store://pdp/?ProductId=$id"
+    return 'Da mo Microsoft Store, bam Install / Cai dat de hoan tat'
+}
+
 function Get-NewBios($Packages) {
     $have = "$((Get-CimInstance Win32_BIOS).SMBIOSBIOSVersion)"
     $b = @($Packages | Where-Object { $_.Type -eq 'BIOS' } | Sort-Object Date -Descending)
@@ -295,19 +356,31 @@ function Save-Package($Packages) {
     } finally { $pool.Close() }
 }
 
-function Install-Package($P) {
-    Log "  $($P.Name) $($P.Version)" 'White'
+function Set-Marked([string]$Id) {
+    try { if (-not (Test-Path $Mark)) { [void](New-Item -Path $Mark -Force) }; [void](New-ItemProperty -Path $Mark -Name $Id -Value (Get-Date -Format 'yyyy-MM-dd') -Force) } catch {}
+}
+
+function Test-Package($P) {
+    # Tra ve ly do neu khong duoc cai, rong neu hop le
     if (-not (Test-Path -LiteralPath $P.File)) { return 'Khong tai duoc' }
     if (-not (Test-Sha256 $P.File $P.Sha256)) { Log '     Ma bam khong khop, bo qua.' 'Red'; return 'Ma bam khong khop, khong cai' }
     if (-not (Test-DellSigned $P.File)) { Log '     Khong co chu ky hop le cua Dell, bo qua.' 'Red'; return 'Chu ky khong hop le, khong cai' }
+    return ''
+}
+
+function Install-Package($P, [switch]$Force) {
+    if ($P.Type -ne 'APAC') { Log "  $($P.Name) $($P.Version)" 'White' }
+    $bad = Test-Package $P
+    if ($bad) { return $bad }
     $log = Join-Path $Work ($P.Id + '.log')
-    $proc = Start-Process -FilePath $P.File -ArgumentList '/s', "/l=`"$log`"" -PassThru -WindowStyle Hidden
+    $opt = @('/s', "/l=`"$log`""); if ($Force) { $opt += '/f' }
+    $proc = Start-Process -FilePath $P.File -ArgumentList $opt -PassThru -WindowStyle Hidden
     $null = $proc.Handle     # can de doc duoc ma thoat
     if (-not $proc.WaitForExit($PhutCho * 60000)) { Log "     Qua $PhutCho phut chua xong, chuyen goi khac." 'Yellow'; $script:NeedReboot = $true; return 'Cai qua lau, chua ro ket qua' }
     $code = $proc.ExitCode
     if (Test-Path -LiteralPath $log) { try { Add-Content -LiteralPath $LogFile -Value (Get-Content -LiteralPath $log -Raw) -Encoding UTF8 } catch {} }
     if ($code -eq 0 -or $code -eq 2 -or $code -eq 6) {
-        try { if (-not (Test-Path $Mark)) { [void](New-Item -Path $Mark -Force) }; [void](New-ItemProperty -Path $Mark -Name $P.Id -Value (Get-Date -Format 'yyyy-MM-dd') -Force) } catch {}
+        Set-Marked $P.Id
         if ($code -ne 0) { $script:NeedReboot = $true; Log '     => Da cai, can khoi dong lai' 'Green'; return 'Da cai, can khoi dong lai' }
         Log '     => Da cai' 'Green'; return 'Da cai'
     }
@@ -318,7 +391,7 @@ function Install-Package($P) {
 }
 
 # ---------- Bao cao ----------
-function Write-Report($Plan, $Result, $After, $Bios, $Cs, $Serial) {
+function Write-Report($Plan, $Result, $After, $Bios, $Cs, $Serial, $Apps) {
     $e = { param($x) [Net.WebUtility]::HtmlEncode("$x") }
     $rows = ''
     $now = @{}; foreach ($d in $After) { $now[$d.Id] = $d }
@@ -327,6 +400,11 @@ function Write-Report($Plan, $Result, $After, $Bios, $Cs, $Serial) {
         $n = $now[$x.Device.Id]
         $cls = 'ok'; if (($n -and $n.Missing) -or $r -notmatch '^(Da cai|Dang bang)') { $cls = 'bad' }
         $rows += "<tr><td>$(& $e $x.Device.Name)<br><small>$(& $e $x.Package.Name)</small></td><td class='$cls'>$(& $e $r)</td><td>Truoc: $(& $e $x.Device.Version)<br>Sau: $(& $e $n.Version)<br>Dell: $(& $e $x.NewVersion)</td><td><a href='$(& $e $x.Package.Info)'>Trang Dell</a></td></tr>`n"
+    }
+    foreach ($a in $Apps) {
+        $t = $Result[$a.Package.Id]; if (-not $t) { if ($a.Installed) { $t = 'Da co tren may' } else { $t = 'Chua cai' } }
+        $cls = 'ok'; if ($t -notmatch '^(Da cai|Da co)') { $cls = 'bad' }
+        $rows += "<tr><td>$(& $e $a.Package.Name)<br><small>Phan mem am thanh</small></td><td class='$cls'>$(& $e $t)</td><td>Dell: $(& $e $a.Package.Version)</td><td><a href='$(& $e $a.Package.Info)'>Trang Dell</a></td></tr>`n"
     }
     $has = @{}; foreach ($x in $Plan) { $has[$x.Device.Id] = 1 }
     foreach ($d in @($After | Where-Object { $_.Missing -and -not $has.ContainsKey($_.Id) })) {
@@ -374,6 +452,10 @@ function Main {
         $missing  = @($devices | Where-Object { $_.Missing })
         $need     = @($plan | Where-Object { $_.Need })
         $bios     = Get-NewBios $packages
+        $apps     = @(Get-AudioApp $devices $packages)
+        $newApps  = @($apps | Where-Object { -not $_.Installed })
+        # Driver am thanh cua may (khong tinh dock)
+        $audio    = @($plan | Where-Object { $_.Package.Category -match 'Audio' })
 
         Log "Catalog co $(@($packages | Where-Object { $_.Type -eq 'DRVR' }).Count) goi driver cho dong may nay." 'White'
         Log "Thiet bi thieu hoac loi driver: $($missing.Count)" 'White'
@@ -383,21 +465,30 @@ function Main {
         foreach ($x in $old) { Log "  - $($x.Device.Name): $($x.Device.Version) -> $($x.NewVersion)" }
         if ($bios) { Log "Co BIOS moi: $($bios.Have) -> $($bios.New) (khong tu cap nhat, xem lien ket trong bao cao)" 'Yellow' }
 
-        $mode = 4
-        if ($need.Count) {
+        foreach ($x in $audio) { Log "Am thanh: $($x.Device.Name), dang dung $($x.Device.Version), ban Dell $($x.NewVersion)" 'White' }
+        foreach ($a in $apps) { $t = 'chua cai'; if ($a.Installed) { $t = 'da co' }; Log "Phan mem am thanh: $($a.Package.Name) $($a.Package.Version) ($t)" 'White' }
+
+        $mode = 3
+        if ($Only -ne 'audio') { $script:Extra = 'them' }
+        if ($Only -eq 'audio') { $mode = 4 }
+        elseif ($need.Count -or $newApps.Count -or $audio.Count) {
             Write-Host ''
-            Write-Host '  1 = Chi cai driver con thieu (tu chon sau 15 giay)'
-            Write-Host '  2 = Cai driver con thieu + cap nhat driver cu'
+            Write-Host '  1 = Cai driver con thieu + phan mem am thanh con thieu (tu chon sau 15 giay)'
+            Write-Host '  2 = Nhu 1, them cap nhat driver cu'
             Write-Host '  3 = Chi xuat bao cao, khong cai'
-            & choice.exe /C 123 /N /T 15 /D 1 /M '  Chon 1, 2 hoac 3: '
+            Write-Host '  4 = Chi am thanh: cai lai driver am thanh ban Dell + phan mem am thanh (MaxxAudio...)'
+            & choice.exe /C 1234 /N /T 15 /D 1 /M '  Chon 1, 2, 3 hoac 4: '
             $mode = $LASTEXITCODE
+            if ($mode -eq 3) { $script:Extra = '' } elseif ($mode -eq 4) { $script:Extra = 'audioapp' }
         }
-        if ($mode -eq 2) { $pick = $need } elseif ($mode -eq 1) { $pick = @($need | Where-Object { $_.Device.Missing }) } else { $pick = @() }
+        if ($mode -eq 2) { $pick = $need } elseif ($mode -eq 1) { $pick = @($need | Where-Object { $_.Device.Missing }) } elseif ($mode -eq 4) { $pick = $audio } else { $pick = @() }
 
         # Mot goi co the dung cho nhieu thiet bi. Chipset cai truoc, card mang cai sau cung.
         $seen = @{}
-        $todo = @($pick | ForEach-Object { $_.Package } | Where-Object { -not $seen.ContainsKey($_.Id) -and ($seen[$_.Id] = 1) } |
-            Sort-Object @{ E = { if ($_.Category -match 'Chipset') { 0 } elseif ($_.Category -match 'Network|Modem|Communications') { 2 } else { 1 } } }, Name)
+        $addApps = @(); if ($mode -ne 3) { $addApps = @($newApps | ForEach-Object { $_.Package }) }
+        # Ung dung cai sau driver am thanh nhung truoc card mang, vi can mang de vao Microsoft Store
+        $todo = @((@($pick | ForEach-Object { $_.Package }) + $addApps) | Where-Object { -not $seen.ContainsKey($_.Id) -and ($seen[$_.Id] = 1) } |
+            Sort-Object @{ E = { if ($_.Category -match 'Chipset') { 0 } elseif ($_.Type -eq 'APAC') { 2 } elseif ($_.Category -match 'Network|Modem|Communications') { 3 } else { 1 } } }, Name)
         $result = @{}
         if ($todo.Count) {
             $mb = [math]::Round((($todo | Measure-Object Size -Sum).Sum) / 1MB)
@@ -409,14 +500,24 @@ function Main {
             Log "Dang tai $($todo.Count) goi, tong $mb MB..." 'Cyan'
             Save-Package $todo
             Log 'Dang cai, man hinh co the nhay va mang co the ngat vai giay...' 'Cyan'
-            foreach ($p in $todo) { $result[$p.Id] = Install-Package $p; Remove-Item -LiteralPath $p.File -Force -ErrorAction SilentlyContinue }
+            foreach ($p in $todo) {
+                if ($p.Type -eq 'APAC') { $res = @(Install-AudioApp $p)[-1] } else { $res = @(Install-Package $p)[-1] }
+                if ($mode -eq 4 -and $p.Type -eq 'DRVR' -and $res -like 'Goi tu choi*') {
+                    Write-Host '     Driver am thanh dang dung bang hoac moi hon ban Dell. MaxxAudio can dung ban Dell.'
+                    Write-Host '     Cai de ban Dell? [C = Co, K = Khong, tu chon K sau 30 giay] ' -NoNewline
+                    & choice.exe /C CK /N /T 30 /D K
+                    if ($LASTEXITCODE -eq 1) { $res = @(Install-Package $p -Force)[-1] }
+                }
+                $result[$p.Id] = $res
+                Remove-Item -LiteralPath $p.File -Force -ErrorAction SilentlyContinue
+            }
             & pnputil.exe /scan-devices | Out-Null
             Start-Sleep -Seconds 5
         }
         foreach ($x in $need) { if (-not $result.ContainsKey($x.Package.Id)) { $result[$x.Package.Id] = 'Co ban moi, chua cai' } }
 
         $after = @(Get-Device)
-        Write-Report $plan $result $after $bios $cs $serial
+        Write-Report $plan $result $after $bios $cs $serial $apps
         $left = @($after | Where-Object { $_.Missing })
         Write-Host ''
         if ($left.Count) { Log "Con $($left.Count) thiet bi chua co driver. Chay tiep: irm https://tuanduongpc.com/i/driver | iex" 'Yellow' }
@@ -430,6 +531,7 @@ function Main {
 }
 
 try { Main } catch { Log "LOI: $($_.Exception.Message) (dong $($_.InvocationInfo.ScriptLineNumber))" 'Red' }
-[void](Read-Host 'Bam Enter de dong')
+if ($script:Extra) { $env:TD_MODE = $script:Extra; irm "https://raw.githubusercontent.com/tuanduongpc-ui/onlyoffice-hienle/main/driver.ps1" | iex }
+else { [void](Read-Host 'Bam Enter de dong') }
 }
 # HienLe-END

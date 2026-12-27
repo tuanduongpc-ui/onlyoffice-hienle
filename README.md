@@ -34,9 +34,23 @@ Tự tải và cài ONLYOFFICE bản mới nhất (nếu máy chưa có), cài b
 irm https://tuanduongpc.com/i/driver | iex
 ```
 
-Quét thiết bị thiếu driver, tải song song từ Microsoft Update Catalog (tra theo Hardware ID, kiểm tra mã băm), Windows Update chỉ chạy khi vẫn còn thiếu. Phần còn thiếu có liên kết hãng trong báo cáo trên Desktop. Bấm phím **3** ở menu để cập nhật driver Wi-Fi và Bluetooth mới nhất từ Catalog.
+Quét thiết bị thiếu driver, tải song song từ Microsoft Update Catalog (tra theo Hardware ID, kiểm tra mã băm), Windows Update chỉ chạy khi vẫn còn thiếu. Phần còn thiếu có liên kết hãng trong báo cáo trên Desktop. Sau đó tự cập nhật Wi-Fi, Bluetooth lên bản mới nhất hợp với máy và cài phần mềm quản lý audio. Menu: **1** như trên, **2** thêm cập nhật các driver đang có, **3** chỉ Wi-Fi và Bluetooth, **4** chỉ audio.
 
 Máy chưa có mạng: chép [TuDongCapNhatDriver.bat](TuDongCapNhatDriver.bat) và thư mục `Drivers` (driver đã giải nén) vào USB, đặt cạnh nhau rồi chạy file `.bat`.
+
+## Driver audio và phần mềm quản lý audio (MaxxAudio, Realtek, Dolby…)
+
+```powershell
+irm https://tuanduongpc.com/i/audio | iex
+```
+
+Dell, Lenovo, ASUS: lấy driver audio từ hãng. Hãng khác: Windows Update rồi Catalog. Sau đó cài đúng ứng dụng mà driver của máy khai báo, từ Microsoft Store. Máy không có công nghệ đó thì không cài.
+
+## Cập nhật Wi-Fi và Bluetooth mới nhất
+
+```powershell
+irm https://tuanduongpc.com/i/wifi | iex
+```
 
 ## Driver chính hãng cho máy Dell (Windows 10 / 11)
 
@@ -44,7 +58,7 @@ Máy chưa có mạng: chép [TuDongCapNhatDriver.bat](TuDongCapNhatDriver.bat) 
 irm https://tuanduongpc.com/i/dell | iex
 ```
 
-Lấy driver từ catalog chính thức của Dell theo đúng dòng máy, kiểm tra mã băm và chữ ký số của Dell trước khi cài. Chọn **1** cài driver còn thiếu, **2** thêm cập nhật driver cũ, **3** chỉ xuất báo cáo. Không tự cập nhật BIOS, chỉ báo khi có bản mới.
+Lấy driver từ catalog chính thức của Dell theo đúng dòng máy, kiểm tra mã băm và chữ ký số của Dell trước khi cài. Chọn **1** cài driver còn thiếu, **2** thêm cập nhật driver cũ, **3** chỉ xuất báo cáo, **4** chỉ cài driver và phần mềm âm thanh (MaxxAudio…). Không tự cập nhật BIOS, chỉ báo khi có bản mới.
 
 ## Driver chính hãng cho HP, Lenovo, ASUS, MSI, Gigabyte, Acer (Windows 10 / 11)
 
@@ -61,7 +75,7 @@ Tự nhận hãng máy, kể cả máy lắp ráp (xem theo bo mạch chủ). C�
 | ASUS | Tự động, từ dữ liệu hỗ trợ của ASUS |
 | MSI, Gigabyte, Acer | Bán tự động: mở trang hãng, bạn tải gói, file tự giải nén và cài driver khớp máy |
 
-Không tự cập nhật BIOS. `lib/LSUClient-1.8.2.zip` là module [LSUClient](https://github.com/jantari/LSUClient) của jantari, giấy phép MIT.
+Lệnh Dell và lệnh này cài xong sẽ tự chạy tiếp phần Wi-Fi, Bluetooth và audio. Không tự cập nhật BIOS. `lib/LSUClient-1.8.2.zip` là module [LSUClient](https://github.com/jantari/LSUClient) của jantari, giấy phép MIT.
 
 ## Cấu hình Windows Update: chỉ driver và Microsoft Store
 

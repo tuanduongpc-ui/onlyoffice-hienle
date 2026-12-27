@@ -42,6 +42,13 @@ $Desktop = [Environment]::GetFolderPath('Desktop')
 $LogFile = Join-Path $Desktop "Driver-NhatKy-$Stamp.txt"
 $Report  = Join-Path $Desktop "Driver-BaoCao-$Stamp.html"
 $Work    = Join-Path $env:SystemRoot ('Temp\drv_' + [guid]::NewGuid().ToString('N'))
+$RawUrl = 'https://raw.githubusercontent.com/tuanduongpc-ui/onlyoffice-hienle/main'
+# Che do goi tu file khac: wifi, audio (chuyen sang hang truoc), audioapp, them (Wi-Fi + Bluetooth + audio). Rong = hien menu.
+$CheDo = "$env:TD_MODE"; $env:TD_MODE = $null
+$script:Next = ''; $script:Restored = $false
+# Thanh phan am thanh rieng cua hang: may co cac thanh phan nay thi khong thay driver bang ban Realtek chung
+$AmThanhHang = 'Waves|MaxxAudio|Dolby|\bDTS\b|Nahimic|Bang ?& ?Olufsen|\bB&O\b|Harman|JBL|Sound ?Blaster|SmartAmp|Sonic Studio|Sonic Suite'
+$MaAmThanh   = '^(HDAUDIO|INTELAUDIO)\\FUNC_01&VEN_(?!8086|10DE|1002|1AEC)|^(SNDW|SOUNDWIRE)\\'
 $script:NeedReboot = $false
 # Driver touchpad khop ma SMBus cua chipset Intel/AMD (PCI\VEN_xxxx&DEV_xxxx&CC_0C05) cu the hon driver chipset,
 # nen Windows hay cai nham, vi du SMBus Intel thanh "ThinkPad UltraNav driver".
@@ -124,6 +131,7 @@ function Test-InfMatch([string]$Path, $Ids) {
 }
 
 function Install-Inf([string]$Path) {
+    if (-not $script:Restored) { $script:Restored = $true; New-RestorePoint }   # chi tao khi that su sap cai
     $out = (& pnputil.exe /add-driver $Path /install | Out-String).Trim()
     $rc  = $LASTEXITCODE
     try { Add-Content -LiteralPath $LogFile -Value $out -Encoding UTF8 } catch {}
@@ -164,14 +172,15 @@ function Install-FromFolder($Dev, [string]$Folder, [string]$SourceName) {
 }
 
 # ---------- Windows Update ----------
-function Invoke-WindowsUpdateDriver {
+function Invoke-WindowsUpdateDriver([switch]$Audio) {
     try {
         $session  = New-Object -ComObject Microsoft.Update.Session
         $searcher = $session.CreateUpdateSearcher()
         $searcher.ServerSelection = 2     # may chu Windows Update cua Microsoft
         $found = $searcher.Search("IsInstalled=0 and Type='Driver'").Updates
         $want = @{}
-        foreach ($d in @(Get-MissingDevice)) { foreach ($i in $d.Ids) { $want[$i.ToUpperInvariant()] = 1 } }
+        if ($Audio) { $src = @(Get-CimInstance Win32_PnPEntity | Where-Object { $_.PNPDeviceID -match $MaAmThanh } | ForEach-Object { [pscustomobject]@{ Ids = @(Get-UsableId (@($_.HardwareID) + @($_.CompatibleID))) } }) } else { $src = @(Get-MissingDevice) }
+        foreach ($d in $src) { foreach ($i in $d.Ids) { $want[$i.ToUpperInvariant()] = 1 } }
         $list = New-Object -ComObject Microsoft.Update.UpdateColl
         foreach ($u in $found) {
             if ("$($u.DriverClass) $($u.Title)" -match 'Firmware|BIOS') { Log "  Bo qua firmware/BIOS: $($u.Title)"; continue }
@@ -187,6 +196,7 @@ function Invoke-WindowsUpdateDriver {
         $ready = New-Object -ComObject Microsoft.Update.UpdateColl
         foreach ($u in $list) { if ($u.IsDownloaded) { [void]$ready.Add($u) } }
         if ($ready.Count -eq 0) { Log '  Tai khong thanh cong.' 'Yellow'; return }
+        if (-not $script:Restored) { $script:Restored = $true; New-RestorePoint }
         Log '  Dang cai...'
         $ins = $session.CreateUpdateInstaller(); $ins.Updates = $ready
         $res = $ins.Install()
@@ -544,9 +554,11 @@ function Get-UpdatableDevice {
     # Bo qua firmware, BIOS va bo dieu khien o cung (cap nhat loi co the lam may khong khoi dong duoc).
     $inf = @{}
     foreach ($x in @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction Stop)) { if ($x.DeviceID) { $inf[$x.DeviceID] = "$($x.InfName)" } }
-    $seen = @{}
+    $seen = @{}; $keepAudio = Test-OemAudio
+    if ($keepAudio) { Log '  May co am thanh rieng cua hang (MaxxAudio, Dolby...), giu nguyen driver audio.' }
     foreach ($d in @(Get-CimInstance Win32_PnPEntity -ErrorAction Stop)) {
         $cls = "$($d.PNPClass)"
+        if ($keepAudio -and $d.PNPDeviceID -match $MaAmThanh) { continue }
         if ([int]$d.ConfigManagerErrorCode -ne 0) { continue }
         if ($d.PNPDeviceID -match '^(BTH|SWD\\|SW\\|ROOT\\|USBSTOR\\|SCSI\\|STORAGE\\|DISPLAY\\|USBPRINT\\|\{)') { continue }
         if ($cls -match '^(Firmware|HDC|SCSIAdapter|DiskDrive|Volume|SoftwareComponent|SoftwareDevice|Extension|Printer|PrintQueue|Monitor|Processor)$') { continue }
@@ -669,14 +681,120 @@ function Update-DeviceList($Devices) {
     }
 }
 
-function Invoke-WirelessUpdate($Cs, $Bios) {
-    $devs = @(Get-WirelessDevice)
-    if ($devs.Count -eq 0) { Log 'Khong tim thay thiet bi Wi-Fi hay Bluetooth nao.' 'Yellow'; return }
+# ---------- Am thanh cua hang ----------
+function Test-OemAudio {
+    foreach ($x in @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction SilentlyContinue)) {
+        if ("$($x.DeviceClass)" -notmatch '^(MEDIA|SOFTWARECOMPONENT|AUDIOPROCESSINGOBJECT)$') { continue }
+        if ("$($x.DeviceName) $($x.DriverProviderName) $($x.Manufacturer)" -match $AmThanhHang) { return $true }
+    }
+    return $false
+}
+
+function Get-InboxAudio {
+    # Chip am thanh dang chay driver co san cua Windows (High Definition Audio Device)
+    $prov = @{}
+    foreach ($x in @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction Stop)) { if ($x.DeviceID) { $prov[$x.DeviceID] = "$($x.DriverProviderName)" } }
+    foreach ($d in @(Get-CimInstance Win32_PnPEntity -ErrorAction Stop)) {
+        if ($d.PNPDeviceID -notmatch $MaAmThanh -or [int]$d.ConfigManagerErrorCode -ne 0 -or $prov["$($d.PNPDeviceID)"] -ne 'Microsoft') { continue }
+        [pscustomobject]@{ Name = $d.Name; Id = $d.PNPDeviceID; Code = 0; Ids = @(Get-UsableId (@($d.HardwareID) + @($d.CompatibleID))); Kind = 'Audio'; Order = 0 }
+    }
+}
+
+function Get-AudioApp {
+    # Driver tu ghi ung dung Store di kem bang dong SoftwareID=pfn://... trong file INF
+    $ids = @{}
+    foreach ($d in @(Get-CimInstance Win32_PnPEntity -ErrorAction Stop)) {
+        if ([int]$d.ConfigManagerErrorCode -eq 45) { continue }
+        foreach ($i in @(Get-UsableId (@($d.HardwareID) + @($d.CompatibleID)))) { $ids[$i.ToUpperInvariant()] = 1 }
+    }
+    $seen = @{}
+    foreach ($f in @(Get-ChildItem -Path (Join-Path $env:SystemRoot 'INF') -Filter 'oem*.inf' -ErrorAction SilentlyContinue)) {
+        $txt = Get-InfText $f.FullName
+        if ($txt -notmatch 'pfn://' -or $txt -notmatch 'audio|sound|waves|dolby|nahimic|\bDTS') { continue }
+        $hit = $false
+        foreach ($m in [regex]::Matches($txt, '(?im)^\s*[^;=\r\n]+=\s*[^,;\r\n]+,\s*(.+?)\s*(?:;.*)?$')) {
+            foreach ($p in $m.Groups[1].Value -split ',') { if ($ids.ContainsKey($p.Trim().ToUpperInvariant())) { $hit = $true; break } }
+            if ($hit) { break }
+        }
+        if (-not $hit) { continue }
+        foreach ($m in [regex]::Matches($txt, '(?im)^\s*SoftwareID\s*=\s*"?pfn://([^"\s;]+)')) {
+            $pfn = [regex]::Replace($m.Groups[1].Value, '%([^%]+)%', { param($k) [regex]::Match($txt, '(?im)^\s*' + [regex]::Escape($k.Groups[1].Value) + '\s*=\s*"?([^"\r\n;]+)').Groups[1].Value.Trim() })
+            if ($pfn -match '^[\w.-]+_[a-z0-9]{13}$' -and -not $seen.ContainsKey($pfn)) { $seen[$pfn] = 1; $pfn }
+        }
+    }
+    # Driver Realtek doi moi khong ghi ung dung trong INF: dung Realtek Audio Console
+    if (@($seen.Keys | Where-Object { $_ -match 'Realtek' }).Count -eq 0 -and (Get-Service RtkAudioUniversalService -ErrorAction SilentlyContinue)) { 'id:9P2B8MCSVPLN' }
+}
+
+function Install-AudioApp {
+    # Tra ve cac dong bao cao
+    $e = { param($x) [Net.WebUtility]::HtmlEncode("$x") }
+    $row = { param($n, $r, $c) "<tr><td>$(& $e $n)</td><td class='$c'>$(& $e $r)</td><td>Microsoft Store</td></tr>`n" }
+    $apps = @(Get-AudioApp)
+    if ($apps.Count -eq 0) { Log '  Driver audio cua may nay khong khai bao ung dung quan ly nao.'; return }
+    $have = @(); try { $have = @(Get-AppxPackage -AllUsers -ErrorAction Stop) } catch { try { $have = @(Get-AppxPackage) } catch {} }
+    foreach ($a in $apps) {
+        $id = ''; $name = $a
+        try {
+            if ($a -like 'id:*') { $id = $a.Substring(3); $name = 'Realtek Audio Control'; $a = "$(@($have | Where-Object { $_.Name -like '*RealtekAudioControl*' })[0].PackageFamilyName)" }
+            else {
+                $u = "https://displaycatalog.mp.microsoft.com/v7.0/products/lookup?alternateId=PackageFamilyName&Value=$([uri]::EscapeDataString($a))&market=US&languages=en-US&fieldsTemplate=InstallAgent"
+                $p = @((Invoke-RestMethod -Uri $u -TimeoutSec 60 -ErrorAction Stop).Products)[0]
+                if ($p) { $id = "$($p.ProductId)"; $name = "$(@($p.LocalizedProperties)[0].ProductTitle)" }
+            }
+        } catch {}
+        if ($a -and @($have | Where-Object { $_.PackageFamilyName -eq $a }).Count) { Log "  $name`: da co san" 'Green'; & $row $name 'Da co san' 'ok'; continue }
+        if ($id -notmatch '^[0-9A-Z]{12}$') { Log "  $name`: khong tim thay tren Microsoft Store" 'Yellow'; & $row $name 'Khong tim thay tren Microsoft Store' 'bad'; continue }
+        Log "  Cai $name..." 'White'
+        $ok = $false
+        if (Get-Command winget.exe -ErrorAction SilentlyContinue) {
+            $out = (& winget.exe install --id $id --exact --source msstore --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-String).Trim()
+            $ok = ($LASTEXITCODE -eq 0)
+            try { Add-Content -LiteralPath $LogFile -Value $out -Encoding UTF8 } catch {}
+        }
+        if ($ok) { Log '     => Da cai' 'Green'; & $row $name 'Da cai' 'ok' }
+        else {
+            Log '     => Khong cai tu dong duoc, mo Microsoft Store de ban bam Get / Install.' 'Yellow'
+            try { Start-Process explorer.exe -ArgumentList "ms-windows-store://pdp/?ProductId=$id" } catch {}
+            & $row $name 'Chua cai duoc tu dong, da mo Microsoft Store' 'bad'
+        }
+    }
+}
+
+function Invoke-Extra([bool]$Wireless, [bool]$Audio, [bool]$Deep) {
+    # Tra ve HTML bao cao cho phan Wi-Fi, Bluetooth va audio
+    if ($Wireless) {
+        Log 'Cap nhat Wi-Fi va Bluetooth moi nhat tu Microsoft Update Catalog' 'Cyan'
+        $w = @(Get-WirelessDevice)
+        if ($w.Count) { '<h2>Wi-Fi va Bluetooth</h2>' + (Get-ReportTable (@(Update-DeviceList $w) -join '') 'Phien ban') } else { Log '  May khong co Wi-Fi hay Bluetooth.' }
+        if (-not (Wait-Internet)) { Log '  Mat mang, bo qua cac buoc sau.' 'Yellow'; return }
+    }
+    if ($Audio) {
+        Log 'Driver va phan mem quan ly audio' 'Cyan'
+        if ($Deep -and -not (Test-OemAudio)) {
+            # Goi mo rong am thanh cua hang (MaxxAudio, Dolby...) chi Windows Update moi chon dung theo tung may
+            Log '  Tim driver am thanh rieng cua hang qua Windows Update (co the mat vai phut)...'
+            Invoke-WindowsUpdateDriver -Audio
+            & pnputil.exe /scan-devices | Out-Null
+            Start-Sleep -Seconds 3
+            if (@(Get-MissingDevice | Where-Object { $_.Id -like 'SWC\*' }).Count) { Invoke-WindowsUpdateDriver }
+        }
+        $b = @(Get-InboxAudio)
+        if ($b.Count) { Log '  Am thanh dang dung driver co san cua Windows, lay driver cua hang chip.'; '<h2>Driver audio</h2>' + (Get-ReportTable (@(Update-DeviceList $b) -join '') 'Phien ban') }
+        $n = @(Get-MissingDevice).Count
+        if ($b.Count -and $n) { Install-Round $CatalogRound | Out-Null }   # thanh phan am thanh moi hien ra
+        $r = @(Install-AudioApp) -join ''
+        if ($r) { '<h2>Phan mem audio</h2>' + (Get-ReportTable $r 'Nguon') }
+    }
+}
+
+function Invoke-ExtraOnly($Cs, $Bios, [bool]$Wireless, [bool]$Audio) {
     if (-not (Test-Internet)) { Log 'KHONG CO INTERNET (hoac trang Catalog bi chan). Hay ket noi mang roi chay lai.' 'Red'; return }
-    New-RestorePoint
-    Log 'Cap nhat Wi-Fi va Bluetooth tu Microsoft Update Catalog' 'Cyan'
-    Save-Report (Get-ReportTable (@(Update-DeviceList $devs) -join '') 'Phien ban') $Cs $Bios
+    $body = @(Invoke-Extra $Wireless $Audio (-not $Wireless)) -join ''
+    if (-not $body) { $body = '<p>Khong co gi can cai them.</p>' }
+    Save-Report $body $Cs $Bios
     Write-Host ''
+    Log 'XONG.' 'Green'
     if ($script:NeedReboot) { Log 'Can KHOI DONG LAI may de dung driver moi.' 'Yellow' }
     Log "Bao cao: $Report"
     Start-Process $Report
@@ -730,7 +848,7 @@ function Install-OfficialTool($Missing, $Oem) {
 }
 
 # ---------- Bao cao ----------
-function Write-Report($Before, $After, $Cs, $Bios, $Oem, [string]$Updated) {
+function Write-Report($Before, $After, $Cs, $Bios, $Oem, [string]$Updated, [string]$Extra) {
     $e = { param($x) [Net.WebUtility]::HtmlEncode("$x") }
     $left = @{}; foreach ($d in $After) { $left[$d.Id] = $d }
     $rows = ''
@@ -753,7 +871,7 @@ function Write-Report($Before, $After, $Cs, $Bios, $Oem, [string]$Updated) {
     if (-not $rows) { $rows = "<tr><td colspan='3'>Khong phat hien thiet bi nao thieu driver.</td></tr>" }
     $body = Get-ReportTable $rows 'Nguon'
     if ($Updated) { $body += '<h2>Cap nhat driver dang co</h2>' + (Get-ReportTable $Updated 'Phien ban') }
-    Save-Report $body $Cs $Bios
+    Save-Report ($body + $Extra) $Cs $Bios
 }
 
 function Get-ReportTable([string]$Rows, [string]$LastHead) {
@@ -811,6 +929,16 @@ $CatalogRound = {
 }
 
 # ================= CHAY =================
+function Get-AudioMaker($Cs, $Bb) {
+    # Hang co nguon driver audio rieng: lay o do truoc, roi moi cai ung dung Store
+    foreach ($s in "$($Cs.Manufacturer)", "$($Bb.Manufacturer)") {
+        if ($s -match 'Dell|Alienware') { return 'dell' }
+        if ($s -match 'Lenovo|ASUS') { return 'hang' }
+        if ($s -match '^\s*HP\b|Hewlett|Acer|Micro-?Star|\bMSI\b|Gigabyte') { return '' }
+    }
+    return ''
+}
+
 function Main {
     Write-Host ''
     Log '=== TU DONG CAI DRIVER CON THIEU - May tinh Tuan Duong ===' 'Cyan'
@@ -818,6 +946,16 @@ function Main {
     $cs = Get-CimInstance Win32_ComputerSystem; $bios = Get-CimInstance Win32_BIOS; $bb = Get-CimInstance Win32_BaseBoard
     $oem = Get-OemInfo "$($cs.Manufacturer) $($bb.Manufacturer)"
     Log "May: $($cs.Manufacturer) $($cs.Model) | Windows build $Build | $env:PROCESSOR_ARCHITECTURE"
+
+    if ($CheDo -match '^(wifi|audio|audioapp|them)$') {
+        if ($CheDo -eq 'audio') {
+            $script:Next = Get-AudioMaker $cs $bb
+            if ($script:Next) { return }
+        }
+        [void](New-Item -ItemType Directory -Path $Work -Force)
+        try { Invoke-ExtraOnly $cs $bios ($CheDo -match '^(wifi|them)$') ($CheDo -ne 'wifi') } finally { Remove-Item -LiteralPath $Work -Recurse -Force -ErrorAction SilentlyContinue }
+        return
+    }
 
     $before = @(Get-MissingDevice)
     Log "Phat hien $($before.Count) thiet bi thieu hoac loi driver:" 'White'
@@ -828,19 +966,19 @@ function Main {
     foreach ($d in $wrong) { Log "  - NHAN NHAM: SMBus cua chipset dang dung driver touchpad '$($d.Name)'" 'Yellow' }
 
     Write-Host ''
-    Write-Host '  1 = Chi cai driver con thieu (tu chon sau 15 giay)'
-    Write-Host '  2 = Cai driver con thieu + cap nhat cac driver dang co (Microsoft Update Catalog)'
-    Write-Host '  3 = Cap nhat driver Wi-Fi va Bluetooth moi nhat tu Microsoft Update Catalog'
-    & choice.exe /C 123 /N /T 15 /D 1 /M '  Chon 1, 2 hoac 3: '
+    Write-Host '  1 = Cai driver con thieu + Wi-Fi, Bluetooth moi nhat + phan mem audio (tu chon sau 15 giay)'
+    Write-Host '  2 = Nhu muc 1 + cap nhat cac driver dang co (Microsoft Update Catalog)'
+    Write-Host '  3 = Chi cap nhat Wi-Fi va Bluetooth moi nhat'
+    Write-Host '  4 = Chi cai driver audio cua hang va phan mem quan ly audio (MaxxAudio, Realtek, Dolby...)'
+    & choice.exe /C 1234 /N /T 15 /D 1 /M '  Chon 1, 2, 3 hoac 4: '
     $mode = $LASTEXITCODE
     $all = ($mode -eq 2)
-    if ($before.Count -eq 0 -and $wrong.Count -eq 0 -and $mode -ne 2 -and $mode -ne 3) { Log 'May da du driver, khong can cai them.' 'Green'; return }
+    if ($mode -eq 4) { $script:Next = Get-AudioMaker $cs $bb; if ($script:Next) { return } }
 
     [void](New-Item -ItemType Directory -Path $Work -Force)
     try {
-        if ($mode -eq 3) { Invoke-WirelessUpdate $cs $bios; return }
-
-        New-RestorePoint
+        if ($mode -eq 3) { Invoke-ExtraOnly $cs $bios $true $false; return }
+        if ($mode -eq 4) { Invoke-ExtraOnly $cs $bios $false $true; return }
 
         # Ban chay bang lenh irm khong co file .bat nen khong co thu muc di kem
         $local = $null
@@ -850,11 +988,13 @@ function Main {
             Install-Round { param($todo) foreach ($d in $todo) { Log "  [$($d.Name)]" 'White'; [void](Install-FromFolder $d $local 'Thu muc Drivers') } }
         } else { Log '[1/4] Khong co thu muc Drivers, bo qua.' 'Cyan' }
 
-        $updated = ''; $hide = $null
+        $updated = ''; $extra = ''; $hide = $null
         $need = @(Get-MissingDevice).Count
-        if ($need -eq 0 -and $wrong.Count -eq 0 -and -not $all) {
-            Log 'Da du driver, khong can len mang.' 'Green'
-        } elseif (-not (Test-Internet) -and ($need -eq $before.Count -or -not (Wait-Internet))) {
+        $net = Test-Internet
+        if (-not $net -and $need -ne $before.Count) { $net = Wait-Internet }   # vua cai card mang, cho ket noi
+        if (-not $net -and $need -eq 0) {
+            Log 'Da du driver. Khong co mang nen chua kiem tra Wi-Fi, Bluetooth va audio.' 'Green'
+        } elseif (-not $net) {
             Log 'KHONG CO INTERNET (hoac trang Catalog bi chan).' 'Red'
             Log 'Cam dien thoai bat chia se mang qua USB, hoac chep driver mang da giai nen vao thu muc "Drivers" canh file TuDongCapNhatDriver.bat, roi chay lai.' 'Yellow'
         } else {
@@ -874,14 +1014,17 @@ function Main {
             if ($all) {
                 Log 'Cap nhat cac driver dang co tu Catalog' 'Cyan'
                 $updated = @(Update-DeviceList @(Get-UpdatableDevice)) -join ''
+                [void](Wait-Internet)
             }
+            $extra = @(Invoke-Extra (-not $all) $true) -join ''   # lua chon 2 da gom Wi-Fi va Bluetooth
+            if ((Get-AudioMaker $cs $bb) -and -not (Test-OemAudio)) { Log 'May nay co the co am thanh rieng cua hang (MaxxAudio, Dolby...). De cai, chay: irm https://tuanduongpc.com/i/audio | iex' 'Yellow' }
         }
 
         Complete-HideWrongUpdate $hide
         $after = @(Get-MissingDevice)
         Log '[4/4] Nguon chinh hang cho phan con thieu' 'Cyan'
         if ($after.Count) { Install-OfficialTool $after $oem } else { Log '  Khong con thiet bi nao thieu.' }
-        Write-Report @($before + @($wrong | Where-Object { $script:Source.ContainsKey($_.Id) -and @($before | ForEach-Object { $_.Id }) -notcontains $_.Id })) $after $cs $bios $oem $updated
+        Write-Report @($before + @($wrong | Where-Object { $script:Source.ContainsKey($_.Id) -and @($before | ForEach-Object { $_.Id }) -notcontains $_.Id })) $after $cs $bios $oem $updated $extra
 
         Write-Host ''
         if ($after.Count) { Log "Con $($after.Count) thiet bi chua co driver, xem lien ket chinh hang trong bao cao." 'Yellow' }
@@ -897,3 +1040,4 @@ function Main {
 if (-not $env:DRV_TEST) {
     try { Main } catch { Log "LOI: $($_.Exception.Message) (dong $($_.InvocationInfo.ScriptLineNumber))" 'Red' }
 }
+if (-not $env:DRV_TEST -and $script:Next) { $env:TD_ONLY = 'audio'; Invoke-RestMethod "$RawUrl/$($script:Next).ps1" | Invoke-Expression }

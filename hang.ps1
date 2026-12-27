@@ -18,7 +18,8 @@ if (-not $isAdmin -or $is32on64) {
     $ps = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
     if ($is32on64) { $ps = "$env:SystemRoot\Sysnative\WindowsPowerShell\v1.0\powershell.exe" }
     Write-Host "Can quyen quan tri. Bam 'Yes' o hop thoai de tiep tuc..." -ForegroundColor Yellow
-    $cmd = "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; irm '$Raw/hang.ps1' | iex"
+    $pre = ''; if ("$env:TD_ONLY" -eq 'audio') { $pre = "`$env:TD_ONLY='audio'; " }
+    $cmd = $pre + "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; irm '$Raw/hang.ps1' | iex"
     try { Start-Process $ps -Verb RunAs -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", $cmd) -ErrorAction Stop }
     catch { Write-Host "Chua duoc cap quyen quan tri, da dung lai." -ForegroundColor Red }
     return
@@ -38,6 +39,17 @@ $Work    = Join-Path $env:SystemRoot ('Temp\hang_' + [guid]::NewGuid().ToString(
 $LsuHash = '1b111c9f531363fd61b0608ecb015450732f5c9c6a95c2391c193227f462d1e6'
 $Catalog = 'irm https://tuanduongpc.com/i/driver | iex'
 $script:NeedReboot = $false
+$Only = "$env:TD_ONLY"; $env:TD_ONLY = $null          # 'audio' = chi xu ly am thanh
+$script:Extra = ''
+$AmThanhHang = 'Waves|MaxxAudio|Dolby|\bDTS\b|Nahimic|Bang ?& ?Olufsen|\bB&O\b|Harman|JBL|Sound ?Blaster|SmartAmp|Sonic Studio|Sonic Suite'
+$MaAmThanh   = '^(HDAUDIO|INTELAUDIO)\\FUNC_01&VEN_(?!8086|10DE|1002|1AEC)|^(SNDW|SOUNDWIRE)\\'
+function Test-OemAudio {
+    foreach ($x in @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction SilentlyContinue)) {
+        if ("$($x.DeviceClass)" -notmatch '^(MEDIA|SOFTWARECOMPONENT|AUDIOPROCESSINGOBJECT)$') { continue }
+        if ("$($x.DeviceName) $($x.DriverProviderName) $($x.Manufacturer)" -match $AmThanhHang) { return $true }
+    }
+    return $false
+}
 $script:Done = New-Object System.Collections.ArrayList   # ket qua tung goi
 
 function Log([string]$Text, [string]$Color = 'Gray') {
@@ -160,6 +172,7 @@ function Invoke-Hp {
     Write-Host '  1 = Cai driver HP de xuat cho may nay (con thieu va co ban moi)'
     Write-Host '  2 = Chi xem danh sach, khong cai'
     $install = ((Read-Choice '12' '1') -eq 1)
+    if (-not $install) { $script:Extra = 'khong' }
     $action = 'List'; if ($install) { $action = 'Install'; New-RestorePoint }
     Log 'HP Image Assistant dang quet may, co the mat vai phut...' 'Cyan'
     $a = '/Operation:Analyze', '/Category:Drivers', '/Selection:All', "/Action:$action", '/Noninteractive', "/ReportFolder:`"$rep`"", "/SoftpaqDownloadFolder:`"$sp`""
@@ -193,6 +206,7 @@ function Invoke-Lenovo([string]$Model) {
     catch { Log "Lenovo khong co catalog cho dong may nay: $($_.Exception.Message)" 'Yellow'; return $false }
     $skip = 'BIOS|UEFI|Firmware'
     $list = @($all | Where-Object { "$($_.Type)" -eq 'Driver' -and "$($_.Category) $($_.Title)" -notmatch $skip })
+    if ($Only -eq 'audio') { $list = @($list | Where-Object { "$($_.Category) $($_.Title)" -match 'Audio|Sound|Dolby' }) }
     $auto = @($list | Where-Object { $_.Installer.Unattended -and $_.RebootType -ne 1 -and $_.RebootType -ne 4 })
     $bios = @($all | Where-Object { "$($_.Type) $($_.Category) $($_.Title)" -match $skip })
     Log "Lenovo de xuat $($list.Count) goi driver:" 'White'
@@ -203,7 +217,7 @@ function Invoke-Lenovo([string]$Model) {
     Write-Host ''
     Write-Host '  1 = Cai cac driver tren'
     Write-Host '  2 = Chi xem danh sach, khong cai'
-    if ((Read-Choice '12' '1') -ne 1) { foreach ($u in $list) { Add-Result $u.Title "$($u.Version)" 'Co ban moi, chua cai' }; return $true }
+    if ($Only -ne 'audio' -and (Read-Choice '12' '1') -ne 1) { $script:Extra = 'khong'; foreach ($u in $list) { Add-Result $u.Title "$($u.Version)" 'Co ban moi, chua cai' }; return $true }
     New-RestorePoint
     $store = Join-Path $Work 'pkg'; [void](New-Item -ItemType Directory -Path $store -Force)
     # Card mang cai sau cung vi se ngat mang; tai het truoc khi cai
@@ -283,7 +297,7 @@ function Select-Asus($Devices, $Packages) {
         $hit = @($Packages | Where-Object { $p = $_; @($p.Ids | Where-Object { $ids.ContainsKey($_) }).Count } | Sort-Object InfDate, Released -Descending)
         if ($hit.Count) {
             $p = $hit[0]
-            $need = $d.Missing -or ($p.InfDate -gt $d.Date.AddDays(1) -and $d.Class -notmatch '^(Firmware|HDC|SCSIAdapter)$')
+            $need = $d.Missing -or ($Only -eq 'audio' -and -not (Test-OemAudio)) -or ($p.InfDate -gt $d.Date.AddDays(1) -and $d.Class -notmatch '^(Firmware|HDC|SCSIAdapter)$')
             if ($need) { [pscustomobject]@{ Device = $d; Package = $p } }
             continue
         }
@@ -309,6 +323,7 @@ function Invoke-Asus([string]$Model, $Devices) {
     Log "Dang tra driver ASUS cho $Model..." 'Cyan'
     $packages = @(Get-AsusPackage $Model)
     if ($packages.Count -eq 0) { Log 'ASUS khong tra ve goi nao co ma bam cho dong may nay.' 'Yellow'; return $false }
+    if ($Only -eq 'audio') { $packages = @($packages | Where-Object { "$($_.Category) $($_.Title)" -match 'Audio|Dolby|DTS' }); $Devices = @($Devices | Where-Object { $_.Id -match $MaAmThanh }) }
     $plan = @(Select-Asus $Devices $packages)
     $miss = @($plan | Where-Object { $_.Device.Missing }); $old = @($plan | Where-Object { -not $_.Device.Missing })
     Log "ASUS co $($packages.Count) goi, dung duoc cho may nay:" 'White'
@@ -318,7 +333,8 @@ function Invoke-Asus([string]$Model, $Devices) {
     Write-Host "  1 = Chi cai driver con thieu ($($miss.Count))"
     Write-Host "  2 = Cai driver con thieu + cap nhat driver cu ($($old.Count))"
     Write-Host '  3 = Chi xem danh sach, khong cai'
-    $mode = Read-Choice '123' '1'
+    if ($Only -eq 'audio') { $mode = 2 } else { $mode = Read-Choice '123' '1' }
+    if ($mode -eq 3) { $script:Extra = 'khong' }
     if ($mode -eq 2) { $pick = $plan } elseif ($mode -eq 1) { $pick = $miss } else { $pick = @() }
     $seen = @{}
     $todo = @($pick | ForEach-Object { $_.Package } | Where-Object { -not $seen.ContainsKey($_.Sha256) -and ($seen[$_.Sha256] = 1) } |
@@ -496,15 +512,15 @@ function Main {
     try {
         $ok = $false
         try {
-            if ($maker -eq 'HP') { $ok = @(Invoke-Hp)[-1] }
+            if ($maker -eq 'HP' -and $Only -ne 'audio') { $ok = @(Invoke-Hp)[-1] }
             elseif ($maker -eq 'Lenovo') { $ok = @(Invoke-Lenovo $model)[-1] }
             elseif ($maker -eq 'ASUS') { $ok = @(Invoke-Asus $search $before)[-1] }
             else { Log "$maker khong cung cap danh sach driver cho cong cu tu dong." 'Yellow' }
         } catch { Log "Khong dung duoc nguon cua ${maker}: $($_.Exception.Message)" 'Yellow' }
+        if ($ok -ne $true -and $Only -eq 'audio') { return 'audioapp' }
         if ($ok -ne $true) {
             $next = "$(@(Invoke-Manual $maker $url $search $before)[-1])"
             if ($next -ne 'xong') { return $next }
-            $next = ''
         }
         & pnputil.exe /scan-devices | Out-Null
         Start-Sleep -Seconds 3
@@ -520,12 +536,15 @@ function Main {
         Remove-Module LSUClient -Force -ErrorAction SilentlyContinue
         Remove-Item -LiteralPath $Work -Recurse -Force -ErrorAction SilentlyContinue
     }
-    return $next
+    if ($Only -eq 'audio') { return 'audioapp' }
+    if ($script:Extra -eq 'khong') { return '' }
+    return 'them'
 }
 
 $go = ''
 try { $go = "$(@(Main)[-1])" } catch { Log "LOI: $($_.Exception.Message) (dong $($_.InvocationInfo.ScriptLineNumber))" 'Red' }
-if ($go -eq 'dell' -or $go -eq 'driver') { Invoke-RestMethod "$Raw/$go.ps1" | Invoke-Expression }
+if ($go -eq 'dell' -or $go -eq 'driver') { if ($Only -and $go -eq 'dell') { $env:TD_ONLY = $Only }; Invoke-RestMethod "$Raw/$go.ps1" | Invoke-Expression }
+elseif ($go -eq 'them' -or $go -eq 'audioapp') { $env:TD_MODE = $go; Invoke-RestMethod "$Raw/driver.ps1" | Invoke-Expression }
 else { [void](Read-Host 'Bam Enter de dong') }
 }
 # HienLe-END
