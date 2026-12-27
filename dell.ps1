@@ -414,7 +414,14 @@ function Install-Package($P, [switch]$Force) {
 }
 
 # ---------- Bao cao ----------
+$MaTouchpad  = '^(ACPI|HID)\\(VEN_)?(DLL0|DELL&DEV_0|DELL0|DLL&DEV_0|SYN|ALP|ETD|ELAN|CRQ|CIRQ|GXTP|GDIX|MSFT0001)|PNP0C50|PNP0F[01]|UP:000D_U:0005'
+$MaTieng     = '^(HDAUDIO|INTELAUDIO|SNDW|SOUNDWIRE)\\|&CC_040[13]|&CC_0480|USB\\Class_01'
 $NhomKhac = 'Khac (may dang thieu)'      # driver ngoai 6 nhom, chi hien khi may dang thieu dung driver do
+
+function Test-DellOnly($Dev) {
+    # Audio va touchpad bat buoc dung driver Dell; thiet bi khac Dell khong co thi duoc lay tu Microsoft Catalog
+    return ($Dev.Class -match '^(MEDIA|AudioProcessingObject|Mouse)$' -or @(@($Dev.Ids) + @($Dev.Id) | Where-Object { $_ -match $MaTieng -or $_ -match $MaTouchpad }).Count -gt 0)
+}
 
 function Get-DellGroup([string]$Category, [string]$Name, [string]$Type) {
     # 6 nhom giong trang ho tro cua Dell; rong = khong hien (dock, ung dung khac...)
@@ -497,6 +504,7 @@ function Set-Advice($List, $Devices, $Plan, $Apps, $Bios) {
         $g = 'Chipset'; $m = '.'
         if ($t -match 'CC_03') { $g = 'Video'; if ($t -match 'VEN_10DE') { $m = 'NVIDIA' } elseif ($t -match 'VEN_1002') { $m = 'AMD|Radeon' } else { $m = 'Intel' } }
         elseif ($t -match 'CC_040|HDAUDIO\\|INTELAUDIO\\|SNDW\\|SOUNDWIRE\\') { $g = 'Audio' }
+        elseif (@($d.Ids | Where-Object { $_ -match $MaTouchpad }).Count) { $g = 'Mouse, Keyboard & Input Devices'; $m = 'Touchpad' }
         elseif ($t -match 'CC_02|Class_E0') {
             $g = 'Network, Ethernet & Wireless'
             $v = switch -Regex ($t) { 'VEN_8086|VID_8087' { 'Intel'; break } 'VEN_10EC|VID_0BDA' { 'Realtek'; break } 'VEN_168C|VEN_17CB|VID_0CF3' { '(Qualcomm|Killer)'; break } 'VEN_14C3|VID_0E8D' { 'MediaTek'; break } default { '' } }
@@ -583,7 +591,7 @@ function Show-Picker($List, [string]$Title, [string]$WebUrl) {
         $ans = $f.ShowDialog()
         $sel = @(); if ("$ans" -eq 'OK') { $sel = @(foreach ($i in $lv.Items) { if ($i.Checked -and $i.Tag.Note -ne 'Chi tai thu cong') { $i.Tag } }) }
         $f.Dispose()
-        return [pscustomobject]@{ Items = $sel }
+        return [pscustomobject]@{ Items = $sel; Go = ("$ans" -eq 'OK') }
     } catch { Log "Khong mo duoc bang chon: $($_.Exception.Message)" 'Yellow'; return $null }
 }
 
@@ -707,7 +715,7 @@ function Main {
             $box = @(Show-Picker $list "Driver Dell - $($cs.Model) - $serial" $page)[-1]
         }
         if ($Only -eq 'audio') { $mode = 4 }
-        elseif ($box) { if (@($box.Items).Count) { $mode = 5 } }
+        elseif ($box) { if (@($box.Items).Count) { $mode = 5 } elseif ($box.Go) { $mode = 6 } }     # 6 = khong tich goi nao: chi bu tu Microsoft Catalog
         elseif ($need.Count -or $newApps.Count -or $audio.Count) {
             Write-Host ''
             Write-Host '  1 = Cai driver con thieu co trong catalog Dell + phan mem am thanh (tu chon sau 15 giay)'
@@ -722,7 +730,7 @@ function Main {
 
         # Mot goi co the dung cho nhieu thiet bi. Thu tu cai: xem Get-Priority.
         $seen = @{}
-        $addApps = @(); if ($mode -ne 3 -and $mode -ne 5) { $addApps = @($newApps | ForEach-Object { $_.Package }) }
+        $addApps = @(); if ($mode -match '^[124]$') { $addApps = @($newApps | ForEach-Object { $_.Package }) }
         # Ung dung cai sau driver am thanh nhung truoc card mang, vi can mang de vao Microsoft Store
         $todo = @((@($pick | ForEach-Object { $_.Package }) + $addApps) | Where-Object { -not $seen.ContainsKey($_.Id) -and ($seen[$_.Id] = 1) } |
             Sort-Object @{ E = { Get-Priority $_ } }, Name)
@@ -781,6 +789,9 @@ function Main {
         Write-Host ''
         if ($left.Count) { Log "Con $($left.Count) thiet bi thieu driver:" 'Yellow'; foreach ($d in $left) { Log "  - $($d.Name)  $($d.Id)" 'Yellow' }; Log 'Chay lai lenh de chon them goi, hoac tai theo link trong bao cao.' 'Cyan' }
         else { Log 'HOAN TAT: khong con thiet bi nao thieu driver.' 'Green' }
+        $own = @($left | Where-Object { Test-DellOnly $_ })
+        if ($own.Count) { Log 'Audio va touchpad chi lay driver Dell, khong lay tu Microsoft Catalog.' 'Yellow' }
+        if ($left.Count -gt $own.Count -and $mode -match '^[1256]$') { $script:Extra = 'bosung'; Log "Con $($left.Count - $own.Count) thiet bi khac Dell chua co driver: chuyen sang Microsoft Update Catalog..." 'Cyan' }
         if ($script:NeedReboot) { Log 'Can KHOI DONG LAI may de dung driver moi.' 'Yellow' }
         Log "Bao cao: $Report"
         Start-Process $Report
