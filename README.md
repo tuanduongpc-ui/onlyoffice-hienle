@@ -46,6 +46,23 @@ irm https://tuanduongpc.com/i/dell | iex
 
 Lấy driver từ catalog chính thức của Dell theo đúng dòng máy, kiểm tra mã băm và chữ ký số của Dell trước khi cài. Chọn **1** cài driver còn thiếu, **2** thêm cập nhật driver cũ, **3** chỉ xuất báo cáo. Không tự cập nhật BIOS, chỉ báo khi có bản mới.
 
+## Driver chính hãng cho HP, Lenovo, ASUS, MSI, Gigabyte, Acer (Windows 10 / 11)
+
+```powershell
+irm https://tuanduongpc.com/i/hang | iex
+```
+
+Tự nhận hãng máy, kể cả máy lắp ráp (xem theo bo mạch chủ). Cũng có thể gọi theo tên hãng: `/i/hp`, `/i/lenovo`, `/i/asus`, `/i/msi`, `/i/gigabyte`, `/i/acer`.
+
+| Hãng | Cách lấy driver |
+|---|---|
+| HP | Tự động, bằng HP Image Assistant (chủ yếu máy doanh nghiệp) |
+| Lenovo | Tự động, từ catalog Lenovo System Update |
+| ASUS | Tự động, từ dữ liệu hỗ trợ của ASUS |
+| MSI, Gigabyte, Acer | Bán tự động: mở trang hãng, bạn tải gói, file tự giải nén và cài driver khớp máy |
+
+Không tự cập nhật BIOS. `lib/LSUClient-1.8.2.zip` là module [LSUClient](https://github.com/jantari/LSUClient) của jantari, giấy phép MIT.
+
 ## Cấu hình Windows Update: chỉ driver và Microsoft Store
 
 ```powershell
