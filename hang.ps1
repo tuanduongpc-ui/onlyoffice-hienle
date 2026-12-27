@@ -528,7 +528,7 @@ function Main {
         Write-Report $before $after $maker "$model $board" $serial $url
         $left = @($after | Where-Object { $_.Missing })
         Write-Host ''
-        if ($left.Count) { Log "Con $($left.Count) thiet bi chua co driver. Chay tiep: $Catalog" 'Yellow' } else { Log 'HOAN TAT: khong con thiet bi nao thieu driver.' 'Green' }
+        if ($left.Count -and -not $Only -and $script:Extra -ne 'khong') { Log "Con $($left.Count) thiet bi, tu dong lay tiep tu Microsoft Update Catalog..." 'Cyan' } elseif ($left.Count) { Log "Con $($left.Count) thiet bi chua co driver. Chay tiep: $Catalog" 'Yellow' } else { Log 'HOAN TAT: khong con thiet bi nao thieu driver.' 'Green' }
         if ($script:NeedReboot) { Log 'Can KHOI DONG LAI may de dung driver moi.' 'Yellow' }
         Log "Bao cao: $Report"
         Start-Process $Report
@@ -538,13 +538,13 @@ function Main {
     }
     if ($Only -eq 'audio') { return 'audioapp' }
     if ($script:Extra -eq 'khong') { return '' }
-    return 'them'
+    return 'thieu'
 }
 
 $go = ''
 try { $go = "$(@(Main)[-1])" } catch { Log "LOI: $($_.Exception.Message) (dong $($_.InvocationInfo.ScriptLineNumber))" 'Red' }
 if ($go -eq 'dell' -or $go -eq 'driver') { if ($Only -and $go -eq 'dell') { $env:TD_ONLY = $Only }; Invoke-RestMethod "$Raw/$go.ps1" | Invoke-Expression }
-elseif ($go -eq 'them' -or $go -eq 'audioapp') { $env:TD_MODE = $go; Invoke-RestMethod "$Raw/driver.ps1" | Invoke-Expression }
+elseif ($go -eq 'thieu' -or $go -eq 'audioapp') { $env:TD_MODE = $go; Invoke-RestMethod "$Raw/driver.ps1" | Invoke-Expression }
 else { [void](Read-Host 'Bam Enter de dong') }
 }
 # HienLe-END

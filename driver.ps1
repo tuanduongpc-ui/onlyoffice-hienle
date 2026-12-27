@@ -47,7 +47,7 @@ $LogFile = Join-Path $Desktop "Driver-NhatKy-$Stamp.txt"
 $Report  = Join-Path $Desktop "Driver-BaoCao-$Stamp.html"
 $Work    = Join-Path $env:SystemRoot ('Temp\drv_' + [guid]::NewGuid().ToString('N'))
 $RawUrl = 'https://raw.githubusercontent.com/tuanduongpc-ui/onlyoffice-hienle/main'
-# Che do goi tu file khac: wifi, audio (chuyen sang hang truoc), audioapp, them (Wi-Fi + Bluetooth + audio). Rong = hien menu.
+# Che do goi tu file khac: thieu (nhu muc 1, khong hien menu), wifi, audio (chuyen sang hang truoc), audioapp, them (Wi-Fi + Bluetooth + audio). Rong = hien menu.
 $CheDo = "$env:TD_MODE"; $env:TD_MODE = $null
 $script:Next = ''; $script:Restored = $false
 # Thanh phan am thanh rieng cua hang: may co cac thanh phan nay thi khong thay driver bang ban Realtek chung
@@ -969,6 +969,8 @@ function Main {
     $wrong = @(Get-WrongSmbus)
     foreach ($d in $wrong) { Log "  - NHAN NHAM: SMBus cua chipset dang dung driver touchpad '$($d.Name)'" 'Yellow' }
 
+    $codec = @(Get-CimInstance Win32_PnPEntity | Where-Object { $_.PNPDeviceID -match $MaAmThanh }).Count
+    if ($CheDo -eq 'thieu') { $mode = 1 } else {
     Write-Host ''
     Write-Host '  1 = Cai driver con thieu + Wi-Fi, Bluetooth moi nhat + phan mem audio (tu chon sau 15 giay)'
     Write-Host '  2 = Nhu muc 1 + cap nhat cac driver dang co (Microsoft Update Catalog)'
@@ -976,6 +978,7 @@ function Main {
     Write-Host '  4 = Chi cai driver audio cua hang va phan mem quan ly audio (MaxxAudio, Realtek, Dolby...)'
     & choice.exe /C 1234 /N /T 15 /D 1 /M '  Chon 1, 2, 3 hoac 4: '
     $mode = $LASTEXITCODE
+    }
     $all = ($mode -eq 2)
     if ($mode -eq 4) { $script:Next = Get-AudioMaker $cs $bb; if ($script:Next) { return } }
 
@@ -1021,7 +1024,11 @@ function Main {
                 [void](Wait-Internet)
             }
             $extra = @(Invoke-Extra (-not $all) $true) -join ''   # lua chon 2 da gom Wi-Fi va Bluetooth
-            if ((Get-AudioMaker $cs $bb) -and -not (Test-OemAudio)) { Log 'May nay co the co am thanh rieng cua hang (MaxxAudio, Dolby...). De cai, chay: irm https://tuanduongpc.com/i/audio | iex' 'Yellow' }
+            $am = Get-AudioMaker $cs $bb
+            if ($CheDo -eq 'thieu' -and $am -and -not $codec -and @(Get-CimInstance Win32_PnPEntity | Where-Object { $_.PNPDeviceID -match $MaAmThanh }).Count) {
+                # Chip am thanh vua hien ra sau khi cai driver Intel: quay lai lay driver audio cua hang
+                Log 'Chip am thanh vua hien ra, se lay driver audio cua hang.' 'Cyan'; $script:Next = $am
+            } elseif ($am -and -not (Test-OemAudio)) { Log 'May nay co the co am thanh rieng cua hang (MaxxAudio, Dolby...). De cai, chay: irm https://tuanduongpc.com/i/audio | iex' 'Yellow' }
         }
 
         Complete-HideWrongUpdate $hide

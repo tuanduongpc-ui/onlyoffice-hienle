@@ -43,6 +43,7 @@ $Mark    = 'HKLM:\SOFTWARE\TuanDuongPC\Dell'
 $script:NeedReboot = $false
 $Only = "$env:TD_ONLY"; $env:TD_ONLY = $null          # 'audio' = chi xu ly am thanh
 $script:Extra = ''
+$script:Found = New-Object System.Collections.ArrayList
 if ($Only -eq 'audio') { $script:Extra = 'audioapp' }
 
 function Log([string]$Text, [string]$Color = 'Gray') {
@@ -321,6 +322,122 @@ function Install-AudioApp($P) {
     return 'Da mo Microsoft Store, bam Install / Cai dat de hoan tat'
 }
 
+# ---------- Tim driver trong ruot cac goi Dell ----------
+# Catalog Dell ghi thieu ma phan cung cua nhieu goi (chipset, ME, the nho, van tay...),
+# nen mo tung goi con lai cua dung dong may va doc file INF that ben trong.
+function Expand-DellPackage($P) {
+    $dir = Join-Path $Work ($P.Id + '_x')
+    try {
+        $x = Start-Process -FilePath $P.File -ArgumentList '/s', "/e=`"$dir`"" -PassThru -WindowStyle Hidden
+        if (-not $x.WaitForExit(10 * 60000)) { try { $x.Kill() } catch {} }
+    } catch { Log "     Khong mo duoc goi: $($_.Exception.Message)" 'Yellow' }
+    return $dir
+}
+
+function Get-DirInf([string]$Dir) {
+    $arch = 'NTamd64'; if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { $arch = 'NTarm64' } elseif (-not [Environment]::Is64BitOperatingSystem) { $arch = 'NTx86' }
+    foreach ($f in @(Get-ChildItem -LiteralPath $Dir -Recurse -File -Filter *.inf -ErrorAction SilentlyContinue)) {
+        try {
+            $b = [IO.File]::ReadAllBytes($f.FullName); $t = [Text.Encoding]::ASCII.GetString($b)
+            if ($t.IndexOf([char]0) -ge 0) { $t = [Text.Encoding]::Unicode.GetString($b) }
+            if ($t -match $arch) { [pscustomobject]@{ Path = $f.FullName; Text = $t } }
+        } catch {}
+    }
+}
+
+function Test-InfText([string]$Text, $Ids) {
+    foreach ($id in $Ids) {
+        # Bo ma qua chung chung (chi co lop thiet bi)
+        if ($id -match '^(PCI|USB|HDAUDIO|INTELAUDIO)\\' -and $id -notmatch 'DEV_|PID_') { continue }
+        if ($id -notmatch '\\' -and $id -notmatch '^\*') { continue }
+        if ($Text -match ('(?i)(?<![\w\\*])' + [regex]::Escape($id) + '(?![\w&])')) { return $true }
+    }
+    return $false
+}
+
+function Install-FromInside($P, $Result, [bool]$Last) {
+    # Cai goi neu INF ben trong khop thiet bi con thieu. Tra ve $true neu da thu cai.
+    $hit = @(Get-Device | Where-Object { $_.Missing } | Where-Object { $d = $_; @($P.InfText | Where-Object { Test-InfText $_ $d.Ids }).Count })
+    # Mot so bo cai (vd. chipset Intel) giau INF trong file .exe nen khong doc duoc: cai thang vi goi nay danh rieng cho dong may,
+    # goi tu kiem tra phan cung. Goi khong phai chipset chi thu sau cung, khi van con thiet bi thieu.
+    $blind = ($P.InfText.Count -eq 0 -and -not $P.Blind -and ($P.Category -match 'Chipset' -or ($Last -and $P.Category -notmatch 'Storage|SATA|Serial ATA|RAID')))
+    if ($hit.Count -eq 0 -and -not $blind) { return $false }
+    foreach ($d in $hit) { Log "     Khop: $($d.Name)  $($d.Id)" }
+    $before = @(Get-Device | Where-Object { $_.Missing })
+    $res = @(Install-Package $P)[-1]
+    & pnputil.exe /scan-devices | Out-Null
+    Start-Sleep -Seconds 4
+    $still = @(Get-Device | Where-Object { $_.Missing -and @($hit | ForEach-Object { $_.Id }) -contains $_.Id })
+    if ($still.Count) {
+        # Goi khong tu cai duoc: dua thang INF cua Dell vao Windows
+        $dir = Expand-DellPackage $P
+        foreach ($i in @(Get-DirInf $dir)) {
+            if (-not @($still | Where-Object { Test-InfText $i.Text $_.Ids }).Count) { continue }
+            Log "     Cai $(Split-Path -Leaf $i.Path)"
+            $out = (& pnputil.exe /add-driver $i.Path /install | Out-String).Trim(); $rc = $LASTEXITCODE
+            try { Add-Content -LiteralPath $LogFile -Value $out -Encoding UTF8 } catch {}
+            if ($rc -eq 3010) { $script:NeedReboot = $true }
+        }
+        Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+        & pnputil.exe /scan-devices | Out-Null
+        Start-Sleep -Seconds 4
+    }
+    $left = @(Get-Device | Where-Object { $_.Missing } | ForEach-Object { $_.Id })
+    $fixed = @($before | Where-Object { $left -notcontains $_.Id })
+    if ($fixed.Count) { $res = 'Da cai'; Log "     => Xong $($fixed.Count) thiet bi, con thieu $($left.Count)" 'Green' }
+    $Result[$P.Id] = $res
+    foreach ($d in $(if ($fixed.Count) { $fixed } else { $hit })) { [void]$script:Found.Add([pscustomobject]@{ Device = $d; Package = $P; NewVersion = $P.Version; Need = $true }) }
+    $P.Blind = $true
+    return $true
+}
+
+function Install-Remaining($Packages, $Result) {
+    $seen = @{}
+    $queue = @($Packages | Where-Object { $_.Type -eq 'DRVR' -and $_.Sha256 -match '^[0-9A-Fa-f]{64}$' -and $_.Path -match '\.exe$' -and "$($_.Category) $($_.Name)" -notmatch '\bDocks?\b|Docking|Monitor' } |
+        Sort-Object Fit, Date -Descending | Where-Object { -not $seen.ContainsKey($_.Name) -and ($seen[$_.Name] = 1) } |
+        Where-Object { "$($Result[$_.Id])" -notlike 'Da cai*' } |
+        Sort-Object @{ E = { if ($_.Category -match 'Chipset') { 0 } else { 1 } } }, Size)
+    foreach ($p in $queue) { $p | Add-Member -NotePropertyName InfText -NotePropertyValue @() -Force; $p | Add-Member -NotePropertyName Blind -NotePropertyValue $false -Force }
+    $read = @()
+    for ($n = 0; $n -lt $queue.Count; $n += 4) {
+        $miss = @(Get-Device | Where-Object { $_.Missing })
+        if ($miss.Count -eq 0) { break }
+        $lot = @($queue[$n..([math]::Min($n + 3, $queue.Count - 1))])
+        $mb = [math]::Round((($lot | Measure-Object Size -Sum).Sum) / 1MB)
+        $free = [math]::Round((Get-PSDrive ($env:SystemRoot.Substring(0, 1))).Free / 1MB)
+        if ($free -lt $mb * 4 + 1000) { Log "O dia con $free MB, khong du de mo tiep cac goi Dell." 'Red'; break }
+        Log "Con $($miss.Count) thiet bi. Mo goi Dell $($n + 1)-$($n + $lot.Count)/$($queue.Count) ($mb MB) de tim driver..." 'Cyan'
+        if (-not (Wait-Dell)) { Log 'Mat mang, dung lai.' 'Yellow'; break }
+        Save-Package $lot
+        foreach ($p in $lot) {
+            if (Test-Package $p) { continue }
+            $dir = Expand-DellPackage $p
+            $p.InfText = @(Get-DirInf $dir | ForEach-Object { $_.Text })
+            Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+            $read += $p
+        }
+        # Cai xong goi nay co the lam hien thiet bi moi (vd. chip am thanh), nen xet lai ca cac goi da mo
+        for ($k = 0; $k -lt 3; $k++) {
+            $any = $false
+            foreach ($p in $read) { if (-not $Result.ContainsKey($p.Id) -and @(Install-FromInside $p $Result)[-1]) { $any = $true } }
+            if (-not $any) { break }
+        }
+    }
+    foreach ($p in $read) {
+        if (@(Get-Device | Where-Object { $_.Missing }).Count -eq 0) { break }
+        if (-not $Result.ContainsKey($p.Id)) { [void](Install-FromInside $p $Result $true) }
+    }
+    foreach ($p in $read) { Remove-Item -LiteralPath $p.File -Force -ErrorAction SilentlyContinue }
+}
+
+function Wait-Dell {
+    # Cai driver mang co the lam ngat mang vai giay
+    for ($i = 0; $i -lt 12; $i++) {
+        try { $q = [Net.WebRequest]::Create("$Dell/catalog/CatalogIndexPC.cab"); $q.Method = 'HEAD'; $q.UserAgent = $Agent; $q.Timeout = 10000; $q.GetResponse().Close(); return $true } catch { Start-Sleep -Seconds 5 }
+    }
+    return $false
+}
+
 function Get-NewBios($Packages) {
     $have = "$((Get-CimInstance Win32_BIOS).SMBIOSBIOSVersion)"
     $b = @($Packages | Where-Object { $_.Type -eq 'BIOS' } | Sort-Object Date -Descending)
@@ -459,7 +576,7 @@ function Main {
 
         Log "Catalog co $(@($packages | Where-Object { $_.Type -eq 'DRVR' }).Count) goi driver cho dong may nay." 'White'
         Log "Thiet bi thieu hoac loi driver: $($missing.Count)" 'White'
-        foreach ($d in $missing) { $t = 'Dell khong co goi khop'; $q = @($need | Where-Object { $_.Device.Id -eq $d.Id }); if ($q.Count) { $t = $q[0].Package.Name }; Log "  - $($d.Name) (ma $($d.Code)) -> $t" }
+        foreach ($d in $missing) { $t = 'chua ro goi, se mo cac goi Dell con lai de tim'; $q = @($need | Where-Object { $_.Device.Id -eq $d.Id }); if ($q.Count) { $t = $q[0].Package.Name }; Log "  - $($d.Name) (ma $($d.Code)) -> $t" }
         $old = @($need | Where-Object { -not $_.Device.Missing })
         Log "Driver co ban moi hon: $($old.Count)" 'White'
         foreach ($x in $old) { Log "  - $($x.Device.Name): $($x.Device.Version) -> $($x.NewVersion)" }
@@ -469,17 +586,17 @@ function Main {
         foreach ($a in $apps) { $t = 'chua cai'; if ($a.Installed) { $t = 'da co' }; Log "Phan mem am thanh: $($a.Package.Name) $($a.Package.Version) ($t)" 'White' }
 
         $mode = 3
-        if ($Only -ne 'audio') { $script:Extra = 'them' }
+        if ($Only -ne 'audio') { $script:Extra = '' }
         if ($Only -eq 'audio') { $mode = 4 }
-        elseif ($need.Count -or $newApps.Count -or $audio.Count) {
+        elseif ($missing.Count -or $need.Count -or $newApps.Count -or $audio.Count) {
             Write-Host ''
-            Write-Host '  1 = Cai driver con thieu + phan mem am thanh con thieu (tu chon sau 15 giay)'
+            Write-Host '  1 = Cai het driver con thieu tu Dell + phan mem am thanh (tu chon sau 15 giay)'
             Write-Host '  2 = Nhu 1, them cap nhat driver cu'
             Write-Host '  3 = Chi xuat bao cao, khong cai'
             Write-Host '  4 = Chi am thanh: cai lai driver am thanh ban Dell + phan mem am thanh (MaxxAudio...)'
             & choice.exe /C 1234 /N /T 15 /D 1 /M '  Chon 1, 2, 3 hoac 4: '
             $mode = $LASTEXITCODE
-            if ($mode -eq 3) { $script:Extra = '' } elseif ($mode -eq 4) { $script:Extra = 'audioapp' }
+            if ($mode -eq 3) { $script:Extra = '' } 
         }
         if ($mode -eq 2) { $pick = $need } elseif ($mode -eq 1) { $pick = @($need | Where-Object { $_.Device.Missing }) } elseif ($mode -eq 4) { $pick = $audio } else { $pick = @() }
 
@@ -514,13 +631,34 @@ function Main {
             & pnputil.exe /scan-devices | Out-Null
             Start-Sleep -Seconds 5
         }
+        if ($mode -eq 1 -or $mode -eq 2) {
+            if (-not $todo.Count -and $missing.Count) {
+                Log 'Tao diem khoi phuc he thong...'
+                try { Checkpoint-Computer -Description 'Truoc khi cai driver Dell' -RestorePointType DEVICE_DRIVER_INSTALL -ErrorAction Stop -WarningAction Stop } catch { Log "  Khong tao duoc, van tiep tuc: $($_.Exception.Message)" 'Yellow' }
+            }
+            Install-Remaining $packages $result
+            # Thiet bi moi hien ra (thuong la chip am thanh Realtek sau khi cai driver Intel): cai dung goi Dell
+            $had = @{}; foreach ($d in $devices) { $had[$d.Id] = 1 }
+            $more = @(Select-Package @(Get-Device | Where-Object { -not $had.ContainsKey($_.Id) }) $packages | Where-Object { $_.Need -and -not $result.ContainsKey($_.Package.Id) })
+            if ($more.Count -and (Wait-Dell)) {
+                $seen = @{}; $lot = @($more | ForEach-Object { $_.Package } | Where-Object { -not $seen.ContainsKey($_.Id) -and ($seen[$_.Id] = 1) })
+                Log 'Co thiet bi moi hien ra, cai them goi Dell...' 'Cyan'
+                Save-Package $lot
+                foreach ($p in $lot) { $result[$p.Id] = @(Install-Package $p)[-1]; Remove-Item -LiteralPath $p.File -Force -ErrorAction SilentlyContinue }
+                foreach ($x in $more) { [void]$script:Found.Add($x) }
+                & pnputil.exe /scan-devices | Out-Null
+                Start-Sleep -Seconds 5
+            }
+        }
         foreach ($x in $need) { if (-not $result.ContainsKey($x.Package.Id)) { $result[$x.Package.Id] = 'Co ban moi, chua cai' } }
 
         $after = @(Get-Device)
+        $done = @($script:Found | ForEach-Object { $_.Device.Id })
+        $plan = @($plan | Where-Object { $done -notcontains $_.Device.Id }) + @($script:Found)
         Write-Report $plan $result $after $bios $cs $serial $apps
         $left = @($after | Where-Object { $_.Missing })
         Write-Host ''
-        if ($left.Count) { Log "Con $($left.Count) thiet bi chua co driver. Chay tiep: irm https://tuanduongpc.com/i/driver | iex" 'Yellow' }
+        if ($left.Count) { Log "Con $($left.Count) $(if ($mode -le 2) { 'thiet bi khong co driver trong cac goi Dell:' } else { 'thiet bi thieu driver (chon 1 de cai):' })" 'Yellow'; foreach ($d in $left) { Log "  - $($d.Name)  $($d.Id)" 'Yellow' }; if ($script:NeedReboot) { Log 'Khoi dong lai roi chay lai lenh nay, mot so thiet bi chi nhan driver sau khi khoi dong.' 'Yellow' } }
         else { Log 'HOAN TAT: khong con thiet bi nao thieu driver.' 'Green' }
         if ($script:NeedReboot) { Log 'Can KHOI DONG LAI may de dung driver moi.' 'Yellow' }
         Log "Bao cao: $Report"
