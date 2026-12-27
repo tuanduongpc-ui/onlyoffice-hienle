@@ -70,12 +70,12 @@ Tự nhận hãng máy, kể cả máy lắp ráp (xem theo bo mạch chủ). C�
 
 | Hãng | Cách lấy driver |
 |---|---|
-| HP | Tự động, bằng HP Image Assistant (chủ yếu máy doanh nghiệp) |
+| HP | Bảng chọn có ô tích như Dell, lấy từ catalog HP (máy doanh nghiệp: EliteBook, ProBook, ZBook, EliteDesk, ProDesk). Chỉ dùng nguồn HP. Máy phổ thông (Pavilion, Victus, OMEN): bán tự động |
 | Lenovo | Tự động, từ catalog Lenovo System Update |
 | ASUS | Tự động, từ dữ liệu hỗ trợ của ASUS |
 | MSI, Gigabyte, Acer | Bán tự động: mở trang hãng, bạn tải gói, file tự giải nén và cài driver khớp máy |
 
-Trừ máy Dell, lệnh này cài xong sẽ tự lấy tiếp driver còn thiếu từ Microsoft Update Catalog, rồi Wi-Fi, Bluetooth và audio. Không tự cập nhật BIOS. `lib/LSUClient-1.8.2.zip` là module [LSUClient](https://github.com/jantari/LSUClient) của jantari, giấy phép MIT.
+Trừ máy Dell và HP có catalog, lệnh này cài xong sẽ tự lấy tiếp driver còn thiếu từ Microsoft Update Catalog, rồi Wi-Fi, Bluetooth và audio. Không tự cập nhật BIOS. `lib/LSUClient-1.8.2.zip` là module [LSUClient](https://github.com/jantari/LSUClient) của jantari, giấy phép MIT.
 
 ## Cấu hình Windows Update: chỉ driver và Microsoft Store
 

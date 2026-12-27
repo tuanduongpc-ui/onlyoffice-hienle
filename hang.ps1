@@ -40,7 +40,7 @@ $LsuHash = '1b111c9f531363fd61b0608ecb015450732f5c9c6a95c2391c193227f462d1e6'
 $Catalog = 'irm https://tuanduongpc.com/i/driver | iex'
 $script:NeedReboot = $false
 $Only = "$env:TD_ONLY"; $env:TD_ONLY = $null          # 'audio' = chi xu ly am thanh
-$script:Extra = ''
+$script:Extra = ''; $script:Links = ''; $script:HpOs = 'Windows'
 $AmThanhHang = 'Waves|MaxxAudio|Dolby|\bDTS\b|Nahimic|Bang ?& ?Olufsen|\bB&O\b|Harman|JBL|Sound ?Blaster|SmartAmp|Sonic Studio|Sonic Suite'
 $MaAmThanh   = '^(HDAUDIO|INTELAUDIO)\\FUNC_01&VEN_(?!8086|10DE|1002|1AEC)|^(SNDW|SOUNDWIRE)\\'
 function Test-OemAudio {
@@ -146,6 +146,356 @@ function New-RestorePoint {
     Log 'Tao diem khoi phuc he thong...'
     try { Checkpoint-Computer -Description 'Truoc khi cai driver hang' -RestorePointType DEVICE_DRIVER_INSTALL -ErrorAction Stop -WarningAction Stop; Log '  Xong.' }
     catch { Log "  Khong tao duoc, van tiep tuc: $($_.Exception.Message)" 'Yellow' }
+}
+
+function Show-Picker($List, [string]$Title, [string]$WebUrl) {
+    # Bang chon goi. Tra ve Items = cac goi da tich (rong neu dong bang); loi thi tra ve $null de dung menu chu.
+    try {
+        Add-Type -AssemblyName System.Windows.Forms, System.Drawing -ErrorAction Stop
+        [Windows.Forms.Application]::EnableVisualStyles()
+        $f = New-Object Windows.Forms.Form
+        $f.Text = $Title; $f.StartPosition = 'CenterScreen'; $f.TopMost = $true
+        $f.Font = New-Object Drawing.Font('Segoe UI', 10)
+        $area = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+        $f.Size = New-Object Drawing.Size([math]::Min(1100, $area.Width - 20), [math]::Min(760, $area.Height - 20))
+
+        $lv = New-Object Windows.Forms.ListView
+        $lv.Dock = 'Fill'; $lv.View = 'Details'; $lv.CheckBoxes = $true; $lv.FullRowSelect = $true; $lv.ShowGroups = $true; $lv.HideSelection = $false
+        $w = $f.ClientSize.Width - 30
+        foreach ($c in @(@('Goi', 0.42), @('Phien ban', 0.14), @('Ngay', 0.09), @('MB', 0.06), @('Tinh trang', 0.28))) { [void]$lv.Columns.Add($c[0], [int]($w * $c[1])) }
+        $groups = @{}
+        foreach ($p in $List) {
+            if (-not $groups.ContainsKey($p.Group)) { $g = New-Object Windows.Forms.ListViewGroup($p.Group, $p.Group); [void]$lv.Groups.Add($g); $groups[$p.Group] = $g }
+            $i = New-Object Windows.Forms.ListViewItem($p.Name)
+            $d = ''; if ($p.Date -gt [datetime]::MinValue) { $d = $p.Date.ToString('dd/MM/yyyy') }
+            foreach ($t in $p.Version, $d, $(if ($p.Size) { [math]::Max(1, [math]::Round($p.Size / 1MB)) } else { '?' }), $p.Note) { [void]$i.SubItems.Add("$t") }
+            $i.Group = $groups[$p.Group]; $i.Tag = $p; $i.Checked = $p.Tick
+            if ($p.Tick) { $i.ForeColor = [Drawing.Color]::Firebrick } elseif ($p.Note -eq 'Chi tai thu cong') { $i.ForeColor = [Drawing.Color]::Gray }
+            [void]$lv.Items.Add($i)
+        }
+
+        $top = New-Object Windows.Forms.Label
+        $top.Dock = 'Top'; $top.Height = 34; $top.TextAlign = 'MiddleLeft'; $top.Padding = New-Object Windows.Forms.Padding(8, 0, 0, 0)
+        $top.Text = 'Tich goi can cai roi bam Cai dat. Goi mau do la goi nen cai, da tich san.'
+
+        $bar = New-Object Windows.Forms.FlowLayoutPanel
+        $bar.Dock = 'Bottom'; $bar.Height = 54; $bar.FlowDirection = 'RightToLeft'; $bar.Padding = New-Object Windows.Forms.Padding(6)
+        $mk = { param($text, $width) $b = New-Object Windows.Forms.Button; $b.Text = $text; $b.Width = $width; $b.Height = 36; $b }
+        $ok = & $mk 'Cai dat' 130; $ok.DialogResult = 'OK'
+        $no = & $mk 'Khong cai, xem bao cao' 190; $no.DialogResult = 'Cancel'
+        $rec = & $mk 'Tich goi nen cai' 150
+        $none = & $mk 'Bo tich het' 120
+        $rec.Add_Click({ foreach ($i in $lv.Items) { $i.Checked = $i.Tag.Tick } })
+        $none.Add_Click({ foreach ($i in $lv.Items) { $i.Checked = $false } })
+        $web = & $mk 'Mo trang HP' 120
+        $web.Add_Click({ Start-Process $WebUrl })
+        $bar.Controls.AddRange([Windows.Forms.Control[]]@($ok, $no, $rec, $none, $web))
+
+        $f.Controls.Add($lv); $f.Controls.Add($top); $f.Controls.Add($bar)
+        $f.AcceptButton = $ok; $f.CancelButton = $no
+        $f.Add_Shown({ $f.Activate() })
+        $ans = $f.ShowDialog()
+        $sel = @(); if ("$ans" -eq 'OK') { $sel = @(foreach ($i in $lv.Items) { if ($i.Checked -and $i.Tag.Note -ne 'Chi tai thu cong') { $i.Tag } }) }
+        $f.Dispose()
+        return [pscustomobject]@{ Items = $sel }
+    } catch { Log "Khong mo duoc bang chon: $($_.Exception.Message)" 'Yellow'; return $null }
+}
+
+function Confirm-Bios($P) {
+    # Cap nhat BIOS loi co the lam may khong khoi dong: chi cho cai khi cam sac, BitLocker tat va nguoi dung xac nhan. Tra ve ly do neu khong cai.
+    if ("$([Windows.Forms.SystemInformation]::PowerStatus.PowerLineStatus)" -eq 'Offline') { return 'Chua cam sac, khong cap nhat BIOS' }
+    try { $v = Get-CimInstance -Namespace 'root\cimv2\Security\MicrosoftVolumeEncryption' -ClassName Win32_EncryptableVolume -Filter "DriveLetter='$env:SystemDrive'" -ErrorAction Stop; if ($v.ProtectionStatus -eq 1) { return 'BitLocker dang bat, hay tam dung BitLocker roi cap nhat BIOS' } } catch {}
+    $own = New-Object Windows.Forms.Form; $own.TopMost = $true      # de hop thoai nam tren cua so PowerShell
+    $m = "Cap nhat BIOS $($P.Version)?`n`nPhai cam sac, khong tat may trong luc cap nhat. BIOS se duoc nap khi khoi dong lai."
+    if ("$([Windows.Forms.MessageBox]::Show($own, $m, 'Cap nhat BIOS', 'YesNo', 'Warning', 'Button2'))" -ne 'Yes') { return 'Khong cap nhat BIOS theo lua chon' }
+    return ''
+}
+
+function Get-LinkTable($All, $Result) {
+    # Link tai truc tiep, chia theo nhom
+    $e = { param($x) [Net.WebUtility]::HtmlEncode("$x") }
+    $all = @($All)
+    $html = "<h2 id='tai'>Link tai tu HP: $($all.Count) goi moi nhat cua dong may nay</h2><p>Bam ten goi de tai thang tu ftp.hp.com, tai xong mo file .exe de cai.</p>`n"
+    $groups = @($all | Group-Object Group | Sort-Object Name)
+    $html += '<p>' + (@(for ($i = 0; $i -lt $groups.Count; $i++) { "<a href='#n$i'>$(& $e $groups[$i].Name)</a> ($($groups[$i].Count))" }) -join ' &middot; ') + "</p>`n"
+    for ($i = 0; $i -lt $groups.Count; $i++) {
+        $html += "<h3 id='n$i'>$(& $e $groups[$i].Name)</h3><table><tr><th>Goi</th><th>Phien ban</th><th>Ngay</th><th>Dung luong</th><th>Windows</th><th>Tinh trang</th></tr>`n"
+        foreach ($p in @($groups[$i].Group | Sort-Object Name)) {
+            $st = $p.Note; if ($Result[$p.Id]) { $st = $Result[$p.Id] }
+            $cls = ''; if ($st -like 'Da cai*') { $cls = 'ok' } elseif ($Result[$p.Id] -or $p.Tick) { $cls = 'bad' }
+            $d = ''; if ($p.Date -gt [datetime]::MinValue) { $d = $p.Date.ToString('dd/MM/yyyy') }
+            $size = "$([math]::Round($p.Size / 1MB)) MB"; if ($p.Size -lt 1MB) { $size = '< 1 MB' }; if (-not $p.Size) { $size = '' }
+            $more = ''; if ($p.Info) { $more = " - <a href='$(& $e $p.Info)'>ghi chu cua HP</a>" }
+            $html += "<tr><td><a href='$(& $e $p.Url)'>$(& $e $p.Name)</a><br><small>$(& $e $p.Kind)$more</small></td><td>$(& $e $p.Version)</td><td>$d</td><td>$size</td><td>$(& $e $p.Os)</td><td class='$cls'>$(& $e $st)</td></tr>`n"
+        }
+        $html += "</table>`n"
+    }
+    return $html
+}
+
+# ---------- HP: bang chon goi ----------
+# Catalog cua HP Image Assistant: ref/platformList.cab (cac dong may) va ref/<ma>/<ma>_64_<windows>.<ban>.cab (cac goi SoftPaq).
+# Moi goi co file .cva ghi ma phan cung va lenh cai im lang.
+$HpRef = 'https://hpia.hpcloud.hp.com/ref'
+$HpFtp = 'https://ftp.hp.com/pub/softpaq'
+$HpKy  = 'O="?(HP Inc|Hewlett)'
+
+function Read-HpCab([string]$Url) {
+    $cab = Join-Path $Work ([guid]::NewGuid().ToString('N') + '.cab'); $dir = "$cab.d"
+    Save-Url $Url $cab
+    if (-not (Test-Signed $cab $HpKy)) { throw 'Catalog tai ve khong co chu ky hop le cua HP.' }
+    [void](New-Item -ItemType Directory -Path $dir -Force)
+    & expand.exe $cab '-F:*' $dir | Out-Null
+    $x = New-Object System.Xml.XmlDocument; $x.XmlResolver = $null
+    $x.Load(@(Get-ChildItem -LiteralPath $dir -Recurse -File)[0].FullName)
+    return ,$x
+}
+function Get-Kid($Node, [string]$Name) { $n = $Node.SelectSingleNode("*[local-name()='$Name']"); if ($n) { return $n.InnerText.Trim() }; return '' }
+
+function Get-HpCatalog([string]$Board) {
+    # Tra ve $null neu HP khong co catalog cho dong may (thuong la may pho thong)
+    $id = $Board.ToLowerInvariant()
+    $list = Read-HpCab "$HpRef/platformList.cab"
+    $plat = @($list.SelectNodes("//*[local-name()='Platform']") | Where-Object { (Get-Kid $_ 'SystemID') -eq $id })
+    if ($plat.Count -eq 0) { return $null }
+    $is11 = ($Build -ge 22000)
+    $cv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue
+    $mine = "$($cv.DisplayVersion)"; if (-not $mine) { $mine = "$($cv.ReleaseId)" }
+    $rank = { param($v) if ($v -match '^(\d\d)H(\d)') { [int]$matches[1] * 100 + 6 * [int]$matches[2] } elseif ($v -match '^\d{4}$') { [int]$v } else { 0 } }
+    $me = & $rank $mine
+    # Dung ban Windows truoc, roi ban gan nhat ma HP ho tro
+    $os = @(foreach ($p in $plat) { foreach ($o in $p.SelectNodes("*[local-name()='OS']")) {
+        $rel = Get-Kid $o 'OSReleaseIdFilename'; if ($rel -notmatch '^\w{4}$') { continue }
+        [pscustomobject]@{ Rel = $rel.ToLowerInvariant(); Eleven = ((Get-Kid $o 'IsWindows11') -eq 'true'); Far = [math]::Abs((& $rank $rel) - $me) }
+    } })
+    $os = @($os | Sort-Object @{ E = { [int]($_.Eleven -ne $is11) } }, Far)
+    $tried = @{}
+    foreach ($o in $os) {
+        $n = '10.0'; if ($o.Eleven) { $n = '11.0' }
+        $u = "$HpRef/$id/${id}_64_$n.$($o.Rel).cab"
+        if ($tried.ContainsKey($u)) { continue }; $tried[$u] = 1
+        try { $x = Read-HpCab $u } catch { if ("$($_.Exception.Message)" -match '404') { continue }; throw }
+        $script:HpOs = "Windows $(if ($o.Eleven) { '11' } else { '10' })"
+        Log "Catalog HP cho $($script:HpOs) $($o.Rel.ToUpperInvariant())"
+        if ($o.Eleven -ne $is11) { Log 'HP khong ho tro dong may nay cho Windows dang dung, danh sach la cua ban Windows khac.' 'Yellow' }
+        return ,$x
+    }
+    return $null
+}
+
+function Get-HpGroup([string]$Category) {
+    if ($Category -match '^BIOS') { return 'BIOS' }
+    if ($Category -match 'Audio') { return 'Audio' }
+    if ($Category -match 'Chipset|Enabling') { return 'Chipset' }
+    if ($Category -match 'Keyboard|Mouse|Input') { return 'Mouse, Keyboard & Input Devices' }
+    if ($Category -match 'Network|Modem|Communications') { return 'Network, Ethernet & Wireless' }
+    if ($Category -match 'Graphics|Video|Display') { return 'Video' }
+    return ''
+}
+
+function Get-HpList($Catalog) {
+    $all = @(foreach ($u in $Catalog.SelectNodes("//*[local-name()='Solutions']/*[local-name()='UpdateInfo']")) {
+        $id = (Get-Kid $u 'Id').ToLowerInvariant(); $cat = Get-Kid $u 'Category'
+        if ($id -notmatch '^sp\d+$' -or $cat -notmatch '^(Driver|BIOS|Firmware)') { continue }
+        $url = (Get-Kid $u 'Url') -replace '^https?://', ''
+        if ($url -notmatch '^ftp\.(ext\.)?hp\.com/pub/softpaq/(sp[\d-]+/sp\d+)\.exe$') { continue }
+        $base = "$HpFtp/$($matches[2])"
+        $type = 'DRVR'; $kind = 'Driver'; if ($cat -match '^BIOS') { $type = 'BIOS'; $kind = 'BIOS' } elseif ($cat -match '^Firmware') { $type = 'FRMW'; $kind = 'Firmware' }
+        $date = [datetime]::MinValue; [void][datetime]::TryParse((Get-Kid $u 'DateReleased'), [Globalization.CultureInfo]::InvariantCulture, 'None', [ref]$date)
+        $size = 0L; [void][long]::TryParse((Get-Kid $u 'Size'), [ref]$size)
+        [pscustomobject]@{ Type = $type; Kind = "$kind $id"; Group = (Get-HpGroup $cat); Category = $cat; Name = (Get-Kid $u 'Name'); Id = $id; Version = (Get-Kid $u 'Version'); Date = $date; Size = $size
+            Sha256 = (Get-Kid $u 'SHA256'); Os = $script:HpOs; Url = "$base.exe"; Cva = "$base.cva"; Info = "$base.html"; Note = ''; Tick = $false; Keys = @(); Silent = ''; File = '' }
+    })
+    $seen = @{}
+    $all | Sort-Object Date -Descending | Where-Object { $k = $_.Category + '|' + $_.Name; -not $seen.ContainsKey($k) -and ($seen[$k] = 1) }
+}
+
+function Save-Many($Jobs) {
+    # Tai song song: moi viec co Url, File. Tra ve danh sach File tai duoc.
+    $pool = [runspacefactory]::CreateRunspacePool(1, 8); $pool.Open()
+    try {
+        $run = @(foreach ($j in $Jobs) {
+            $ps = [powershell]::Create(); $ps.RunspacePool = $pool
+            [void]$ps.AddScript({
+                param($Url, $File, $Agent)
+                [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072
+                for ($i = 0; $i -lt 3; $i++) {
+                    try { $w = New-Object Net.WebClient; $w.Headers['User-Agent'] = $Agent; $w.DownloadFile($Url, $File); return 'OK' }
+                    catch { $e = $_.Exception.Message; if ($e -match '404') { return $e }; Start-Sleep -Seconds 2 }
+                }
+                return $e
+            }.ToString()).AddArgument($j.Url).AddArgument($j.File).AddArgument($Agent)
+            [pscustomobject]@{ PS = $ps; Handle = $ps.BeginInvoke(); Job = $j }
+        })
+        $n = 0
+        foreach ($x in $run) {
+            $r = ''; try { $r = "$(@($x.PS.EndInvoke($x.Handle))[0])" } catch { $r = $_.Exception.Message }
+            $x.PS.Dispose(); $n++
+            if ($x.Job.Name) { if ($r -eq 'OK') { Log "  [$n/$($run.Count)] Da tai $($x.Job.Name)" } else { Log "  [$n/$($run.Count)] Tai loi $($x.Job.Name): $r" 'Yellow' } }
+            if ($r -eq 'OK') { $x.Job.File }
+        }
+    } finally { $pool.Close() }
+}
+
+function Read-HpCva($List) {
+    # Lay ma phan cung va lenh cai im lang tu file .cva cua tung goi
+    $dir = Join-Path $Work 'cva'; [void](New-Item -ItemType Directory -Path $dir -Force)
+    [void]@(Save-Many @($List | ForEach-Object { [pscustomobject]@{ Url = $_.Cva; File = (Join-Path $dir "$($_.Id).cva"); Name = '' } }))
+    $miss = 0
+    foreach ($p in $List) {
+        $f = Join-Path $dir "$($p.Id).cva"
+        if (-not (Test-Path -LiteralPath $f)) { $miss++; continue }
+        $sec = ''; $keys = @{}
+        foreach ($l in [IO.File]::ReadAllLines($f)) {
+            $l = $l.Trim()
+            if ($l -match '^\[(.+)\]$') { $sec = $matches[1]; continue }
+            if ($sec -eq 'Devices' -and $l -match '^([^=;]+\\[^=]+|\*[^=]+)=') { $keys[$matches[1].Trim().ToUpperInvariant()] = 1 }
+            elseif ($sec -eq 'Install Execution' -and $l -match '^SilentInstall\s*=\s*(.+)$') { $p.Silent = $matches[1].Trim() }
+        }
+        $p.Keys = @($keys.Keys | Where-Object { $_ -notmatch '^(PCI|USB|HDAUDIO|INTELAUDIO)\\' -or $_ -match 'DEV_|PID_' })
+    }
+    if ($miss) { Log "  $miss goi khong co file mo ta." }
+}
+
+function Get-IdSet($Dev) {
+    # Moi ma cua thiet bi va cac dang rut gon theo dau & (goi HP thuong chi ghi VEN va DEV)
+    $set = @{}
+    foreach ($id in @(Get-MatchId $Dev.Ids)) {
+        $t = ''
+        foreach ($part in $id.ToUpperInvariant() -split '&') { if ($t) { $t += '&' }; $t += $part; $set[$t] = 1 }
+    }
+    return $set
+}
+function Get-HpMatch($List, $Devices) {
+    foreach ($d in $Devices) {
+        $set = Get-IdSet $d
+        foreach ($p in $List) { foreach ($k in $p.Keys) { if ($set.ContainsKey($k)) { [pscustomobject]@{ Device = $d; Package = $p }; break } } }
+    }
+}
+function ConvertTo-Ver([string]$Text) {
+    $m = [regex]::Match($Text, '\d+(\.\d+){1,3}'); $v = $null
+    if ($m.Success -and [version]::TryParse($m.Value, [ref]$v)) { return $v }
+    return $null
+}
+
+function Set-HpAdvice($List, $Devices) {
+    $hit = @{}; foreach ($h in @(Get-HpMatch $List $Devices)) { if (-not $hit[$h.Package.Id]) { $hit[$h.Package.Id] = @() }; $hit[$h.Package.Id] += $h.Device }
+    $have = "$((Get-CimInstance Win32_BIOS).SMBIOSBIOSVersion)"
+    foreach ($p in $List) {
+        $dev = @($hit[$p.Id] | Where-Object { $_ }); $new = ConvertTo-Ver $p.Version
+        if ($p.Type -eq 'BIOS') {
+            $x = ConvertTo-Ver $have
+            if ($x -and $new -and $new -gt $x) { $p.Note = "Co ban moi, dang dung $have" } else { $p.Note = 'Khong thay ban moi hon' }
+            continue
+        }
+        if ($dev.Count -eq 0) { if ($p.Keys.Count) { $p.Note = 'May khong co thiet bi nay' }; continue }
+        $lack = @($dev | Where-Object { $_.Missing })
+        if ($lack.Count) { $p.Note = "THIEU DRIVER ($($lack.Count) thiet bi)"; $p.Tick = $true; if (-not $p.Group) { $p.Group = 'Khac (may dang thieu)' }; continue }
+        if (@($dev | Where-Object { $_.Inbox -and $_.Class -match '^(Net|MEDIA|Display|Bluetooth)$' }).Count) { $p.Note = 'Dang dung driver co san cua Windows'; continue }
+        $old = @($dev | Where-Object { -not $_.Inbox } | ForEach-Object { ConvertTo-Ver $_.Version } | Where-Object { $_ -and $new -and $new -gt $_ -and $new.Major -le $_.Major + 60 })
+        if ($old.Count) { $p.Note = "Co the co ban moi, dang dung $($old[0])" } else { $p.Note = 'Da co driver' }
+    }
+}
+
+function Get-HpPriority($P) {
+    if ($P.Type -eq 'BIOS') { return 9 }
+    switch ($P.Group) { 'Video' { return 0 } 'Chipset' { return 1 } 'Audio' { return 2 } 'Mouse, Keyboard & Input Devices' { return 4 } 'Network, Ethernet & Wireless' { return 6 } default { return 5 } }
+}
+
+function Install-HpPackage($P) {
+    Log "  $($P.Name) $($P.Version) ($($P.Id))" 'White'
+    if (-not (Test-Path -LiteralPath $P.File)) { return 'Khong tai duoc' }
+    if (-not (Test-Sha256 $P.File $P.Sha256)) { Log '     Ma bam khong khop, bo qua.' 'Red'; return 'Ma bam khong khop, khong cai' }
+    $dir = Join-Path $Work $P.Id; [void](New-Item -ItemType Directory -Path $dir -Force)
+    foreach ($a in @('/s', '/e', '/f', "`"$dir`""), @('-s', '-e', "-f`"$dir`"")) {
+        $x = Start-Process -FilePath $P.File -ArgumentList $a -PassThru -WindowStyle Hidden
+        if (-not $x.WaitForExit(10 * 60000)) { try { $x.Kill() } catch {} }
+        for ($i = 0; $i -lt 5 -and @(Get-ChildItem -LiteralPath $dir -ErrorAction SilentlyContinue).Count -eq 0; $i++) { Start-Sleep -Seconds 1 }
+        if (@(Get-ChildItem -LiteralPath $dir -ErrorAction SilentlyContinue).Count) { break }
+    }
+    if (@(Get-ChildItem -LiteralPath $dir -ErrorAction SilentlyContinue).Count -eq 0) { Log '     => Khong giai nen duoc goi.' 'Yellow'; return 'Khong giai nen duoc' }
+
+    $res = 'Goi khong co lenh cai tu dong'
+    # Chi chay lenh don, tro toi file nam trong goi (hoac msiexec)
+    $m = [regex]::Match($P.Silent, '^(?:"([^"]+)"|(\S+))\s*(.*)$'); $exe = $m.Groups[1].Value + $m.Groups[2].Value
+    if ($m.Success -and $P.Silent -notmatch '[&|<>^%]' -and $exe -notmatch '\.\.|:|^[\\/]') {
+        $path = Join-Path $dir $exe; $arg = $m.Groups[3].Value
+        if ($exe -match '^msiexec(\.exe)?$') { $path = "$env:SystemRoot\System32\msiexec.exe" }
+        elseif ($path -match '\.(cmd|bat)$') { $arg = "/d /c `"`"$path`" $arg`""; $path = "$env:SystemRoot\System32\cmd.exe" }
+        if (Test-Path -LiteralPath $path) {
+            $o = @{ FilePath = $path; WorkingDirectory = $dir; PassThru = $true; WindowStyle = 'Hidden' }; if ($arg) { $o.ArgumentList = $arg }
+            $x = Start-Process @o; $null = $x.Handle
+            if (-not $x.WaitForExit(20 * 60000)) { $script:NeedReboot = $true; Log '     Qua 20 phut chua xong, chuyen goi khac.' 'Yellow'; return 'Cai qua lau, chua ro ket qua' }
+            $code = $x.ExitCode
+            if ($code -eq 0) { $res = 'Da cai' } elseif ($code -in 3010, 1641) { $res = 'Da cai, can khoi dong lai'; $script:NeedReboot = $true } else { $res = "Goi bao ma $code" }
+            if ($P.Type -eq 'BIOS') { $script:NeedReboot = $true }
+        }
+    }
+    if ($P.Type -eq 'DRVR') {
+        # Thiet bi van thieu thi dua thang INF trong goi HP vao Windows
+        & pnputil.exe /scan-devices | Out-Null; Start-Sleep -Seconds 3
+        $lack = @(Get-HpMatch @($P) @(Get-Device | Where-Object { $_.Missing }) | ForEach-Object { $_.Device })
+        if ($lack.Count -or $res -like 'Goi khong co*') {
+            if (Install-FromDir $dir $(if ($lack.Count) { $lack } else { @(Get-Device) }) ($lack.Count -eq 0)) { $res = 'Da cai' }
+        }
+    }
+    Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+    if ($res -like 'Da cai*') { Log "     => $res" 'Green' } else { Log "     => $res" 'Yellow' }
+    return $res
+}
+
+function Install-HpList($Todo, $Result) {
+    $todo = @($Todo | Sort-Object @{ E = { Get-HpPriority $_ } }, Name)
+    $mb = [math]::Round((($todo | Measure-Object Size -Sum).Sum) / 1MB)
+    $free = [math]::Round((Get-PSDrive ($env:SystemRoot.Substring(0, 1))).Free / 1MB)
+    if ($free -lt $mb * 3 + 1000) { Log "O dia con $free MB, can khoang $($mb * 3 + 1000) MB. Hay don bot roi chay lai." 'Red'; return }
+    Log "Dang tai $($todo.Count) goi, khoang $mb MB..." 'Cyan'
+    foreach ($p in $todo) { $p.File = Join-Path $Work "$($p.Id).exe" }
+    [void]@(Save-Many $todo)
+    Log 'Dang cai, man hinh co the nhay va mang co the ngat vai giay...' 'Cyan'
+    foreach ($p in $todo) { $Result[$p.Id] = @(Install-HpPackage $p)[-1]; Add-Result $p.Name $p.Version $Result[$p.Id]; Remove-Item -LiteralPath $p.File -Force -ErrorAction SilentlyContinue }
+}
+
+function Invoke-HpPick([string]$Board, [string]$Model, $Devices) {
+    # Tra ve $true neu da xu ly, $false neu HP khong co catalog cho dong may
+    if ($Board -notmatch '^[0-9A-Fa-f]{4}$') { return $false }
+    Log "Dang tai catalog HP cho ma may $Board..."
+    $cat = Get-HpCatalog $Board
+    if (-not $cat) { Log 'HP khong co catalog cho dong may nay (thuong gap o may pho thong nhu Pavilion, Victus, OMEN).' 'Yellow'; return $false }
+    $list = @(Get-HpList $cat)
+    if ($list.Count -eq 0) { throw 'Catalog HP khong co goi nao doc duoc.' }
+    Log "Catalog co $($list.Count) goi. Dang doc ma phan cung cua tung goi..."
+    Read-HpCva $list
+    Set-HpAdvice $list $Devices
+    $show = @($list | Where-Object { $_.Group } | Sort-Object Group, Name)
+    $known = @(Get-HpMatch $list @($Devices | Where-Object { $_.Missing }) | ForEach-Object { $_.Device.Id })
+    foreach ($d in @($Devices | Where-Object { $_.Missing -and $known -notcontains $_.Id })) { Log "  HP khong co goi cho: $($d.Name)  $($d.Id)" 'Yellow' }
+
+    Log "Mo bang chon $($show.Count) goi HP. Tich goi can cai roi bam Cai dat..." 'Cyan'
+    $box = @(Show-Picker $show "Driver HP - $Model" 'https://support.hp.com/drivers')[-1]
+    if ($box) { $todo = @($box.Items) }
+    else {
+        Write-Host "  1 = Cai $(@($show | Where-Object { $_.Tick }).Count) goi may dang thieu"; Write-Host '  2 = Chi xem danh sach, khong cai'
+        $todo = @(); if ((Read-Choice '12' '1') -eq 1) { $todo = @($show | Where-Object { $_.Tick }) }
+    }
+    $script:Extra = 'khong'      # chi dung nguon HP
+    $result = @{}
+    foreach ($p in @($todo | Where-Object { $_.Type -eq 'BIOS' })) {
+        $why = Confirm-Bios $p
+        if ($why) { Log "$($p.Name): $why" 'Yellow'; $result[$p.Id] = $why; Add-Result $p.Name $p.Version $why; $todo = @($todo | Where-Object { $_.Id -ne $p.Id }) }
+    }
+    if ($todo.Count) {
+        New-RestorePoint
+        Install-HpList $todo $result
+        # Thiet bi moi hien ra sau khi cai (vd. chip am thanh): cai tiep goi HP khop
+        & pnputil.exe /scan-devices | Out-Null; Start-Sleep -Seconds 4
+        $had = @{}; foreach ($d in $Devices) { $had[$d.Id] = 1 }
+        $seen = @{}
+        $more = @(Get-HpMatch $list @(Get-Device | Where-Object { $_.Missing -and -not $had.ContainsKey($_.Id) }) | ForEach-Object { $_.Package } | Where-Object { $_.Type -eq 'DRVR' -and -not $result.ContainsKey($_.Id) -and -not $seen.ContainsKey($_.Id) -and ($seen[$_.Id] = 1) })
+        if ($more.Count) { Log 'Co thiet bi moi hien ra, cai them goi HP...' 'Cyan'; Install-HpList $more $result }
+    } elseif ($script:Done.Count -eq 0) { Add-Result 'HP' '' 'Chi xem, chua cai' }
+    try { $script:Links = Get-LinkTable $show $result } catch { Log "Khong lap duoc danh sach link: $($_.Exception.Message)" 'Yellow' }
+    return $true
 }
 
 # ---------- HP ----------
@@ -456,7 +806,7 @@ small{color:#666;word-break:break-all}.ok{color:#13773a}.bad{color:#b3261e}</sty
 <p>May: $(& $e $Model)<br>So se-ri: $(& $e $Serial)<br>Windows build: $Build<br><a href="$(& $e $Url)">Trang ho tro $Maker</a></p>
 <h2>Goi driver</h2><table><tr><th>Goi</th><th>Phien ban</th><th>Ket qua</th></tr>
 $rows</table><h2>Thiet bi</h2><table><tr><th>Thiet bi</th><th>Phien ban</th><th>Trang thai</th></tr>
-$dev</table></body></html>
+$dev</table>$($script:Links)</body></html>
 "@
     [IO.File]::WriteAllText($Report, $html, [Text.Encoding]::UTF8)
 }
@@ -512,7 +862,10 @@ function Main {
     try {
         $ok = $false
         try {
-            if ($maker -eq 'HP' -and $Only -ne 'audio') { $ok = @(Invoke-Hp)[-1] }
+            if ($maker -eq 'HP' -and $Only -ne 'audio') {
+                try { $ok = @(Invoke-HpPick $board $model $before)[-1] }
+                catch { Log "Khong dung duoc bang chon HP ($($_.Exception.Message)), chuyen sang HP Image Assistant." 'Yellow'; $ok = @(Invoke-Hp)[-1] }
+            }
             elseif ($maker -eq 'Lenovo') { $ok = @(Invoke-Lenovo $model)[-1] }
             elseif ($maker -eq 'ASUS') { $ok = @(Invoke-Asus $search $before)[-1] }
             else { Log "$maker khong cung cap danh sach driver cho cong cu tu dong." 'Yellow' }
