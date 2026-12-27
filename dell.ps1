@@ -361,12 +361,12 @@ function Save-Package($Packages) {
             $p | Add-Member -NotePropertyName File -NotePropertyValue (Join-Path $Work ($p.Id + '.exe')) -Force
             $ps = [powershell]::Create(); $ps.RunspacePool = $pool
             [void]$ps.AddScript({
-                param($Url, $File, $Agent)
-                for ($i = 0; $i -lt 3; $i++) {
-                    try { $w = New-Object Net.WebClient; $w.Headers['User-Agent'] = $Agent; $w.DownloadFile($Url, $File); return 'OK' } catch { $e = $_.Exception.Message; Start-Sleep -Seconds 3 }
+                param($Url, $File, $Agent, $Url2)
+                for ($i = 0; $i -lt 4; $i++) {
+                    try { $w = New-Object Net.WebClient; $w.Headers['User-Agent'] = $Agent; $u = $Url; if ($Url2 -and $i % 2) { $u = $Url2 }; $w.DownloadFile($u, $File); return 'OK' } catch { $e = $_.Exception.Message; Start-Sleep -Seconds 3 }
                 }
                 return $e
-            }.ToString()).AddArgument((Get-DellUrl $p.Path)).AddArgument($p.File).AddArgument($Agent)
+            }.ToString()).AddArgument($(if ($p.Web) { $p.Url } else { Get-DellUrl $p.Path })).AddArgument($p.File).AddArgument($Agent).AddArgument($(if ($p.Web) { Get-DellUrl $p.Path } else { '' }))
             [pscustomobject]@{ PS = $ps; Handle = $ps.BeginInvoke(); Package = $p }
         })
         $n = 0
@@ -385,7 +385,8 @@ function Set-Marked([string]$Id) {
 function Test-Package($P) {
     # Tra ve ly do neu khong duoc cai, rong neu hop le
     if (-not (Test-Path -LiteralPath $P.File)) { return 'Khong tai duoc' }
-    if (-not (Test-Sha256 $P.File $P.Sha256)) { Log '     Ma bam khong khop, bo qua.' 'Red'; return 'Ma bam khong khop, khong cai' }
+    # Goi lay tu trang web Dell co the khong kem ma bam, khi do dua vao chu ky so cua Dell o buoc sau
+    if (-not ($P.Web -and -not $P.Sha256) -and -not (Test-Sha256 $P.File $P.Sha256)) { Log '     Ma bam khong khop, bo qua.' 'Red'; return 'Ma bam khong khop, khong cai' }
     if (-not (Test-DellSigned $P.File)) { Log '     Khong co chu ky hop le cua Dell, bo qua.' 'Red'; return 'Chu ky khong hop le, khong cai' }
     return ''
 }
@@ -425,7 +426,27 @@ function Get-DellGroup([string]$Category, [string]$Name, [string]$Type) {
     return ''
 }
 
-function Get-DellList($Catalog, $Plan, $Apps) {
+function Get-ExtraPackage([string]$Model) {
+    # Goi co tren trang ho tro cua Dell nhung catalog tu dong khong co (vd. Intel Chipset, NVIDIA MX250). Danh sach: lib/dell-bosung.json
+    $num = @([regex]::Matches($Model, '(?<!\d)\d{4}(?!\d)') | ForEach-Object { $_.Value })
+    if ($num.Count -eq 0 -or $Model -match 'Rugged') { return }
+    $family = ''; foreach ($f in 'Vostro', 'OptiPlex', 'Latitude', 'Precision', 'XPS', 'Inspiron', 'ChengMing') { if ($Model -match $f) { $family = $f; break } }
+    if (-not $family -and $Model -match '\bG\d{1,2}\b') { $family = 'G' }
+    if (-not $family) { return }
+    try { $json = Invoke-RestMethod -Uri "https://raw.githubusercontent.com/tuanduongpc-ui/onlyoffice-hienle/main/lib/dell-bosung.json" -TimeoutSec 60 -ErrorAction Stop }
+    catch { Log "Khong tai duoc danh sach bo sung: $($_.Exception.Message)" 'Yellow'; return }
+    if ($json -is [string]) { $json = $json | ConvertFrom-Json }
+    foreach ($x in $json) {
+        if ($x.Path -notmatch '^FOLDER\d+M/\d+/[\w.\-]+\.exe$' -or $x.Type -eq 'BIOS') { continue }
+        if (@($x.Models.$family) -notcontains $num[-1]) { continue }
+        $kind = 'Driver'; if ($x.Type -eq 'APAC') { $kind = 'Ung dung' }
+        [pscustomobject]@{ Type = $x.Type; Kind = $kind; Group = (Get-DellGroup $x.Category $x.Name $x.Type); Category = $x.Category; Name = $x.Name; Id = $x.Id; Path = $x.Path; Sha256 = "$($x.Sha256)"
+            Fit = 0; Note = ''; Tick = $false; Version = $x.Version; Date = [datetime]::ParseExact($x.Date, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture); Size = [long]$x.Size; Os = $x.Os
+            Url = "https://dl.dell.com/$($x.Path)"; Info = "https://www.dell.com/support/home/en-us/drivers/driversdetails?driverid=$($x.Id)"; Web = $true }
+    }
+}
+
+function Get-DellList($Catalog, $Plan, $Apps, $Extra) {
     # Goi moi nhat trong catalog cua dong may, thuoc 6 nhom tren
     $all = @(foreach ($c in (Get-Node $Catalog.DocumentElement 'SoftwareComponent')) {
         try { $url = [uri]::EscapeUriString((Get-DellUrl $c.GetAttribute('path'))) } catch { continue }
@@ -439,8 +460,10 @@ function Get-DellList($Catalog, $Plan, $Apps) {
         $os = @($(foreach ($o in (Get-Node $c 'SupportedOperatingSystems/OperatingSystem')) { [regex]::Match((Get-Text $o 'Display'), 'Windows \d+').Value }) | Where-Object { $_ } | Sort-Object -Unique) -join ', '
         $info = ''; $n = Get-Node $c 'ImportantInfo'; if ($n.Count) { $info = $n[0].GetAttribute('URL') }
         if ($info -notmatch '^https?://www\.dell\.com/') { $info = '' }
-        [pscustomobject]@{ Type = $type; Kind = $kind; Group = $group; Category = $cat; Name = $name; Id = $c.GetAttribute('releaseID'); Path = $c.GetAttribute('path'); Sha256 = (Get-Sha256 $c); Fit = 0; Note = ''; Tick = $false; Version = $c.GetAttribute('vendorVersion'); Date = $date; Size = [long]('0' + $c.GetAttribute('size')); Os = $os; Url = $url; Info = $info }
+        [pscustomobject]@{ Type = $type; Kind = $kind; Group = $group; Category = $cat; Name = $name; Id = $c.GetAttribute('releaseID'); Path = $c.GetAttribute('path'); Sha256 = (Get-Sha256 $c); Fit = 0; Note = ''; Tick = $false; Version = $c.GetAttribute('vendorVersion'); Date = $date; Size = [long]('0' + $c.GetAttribute('size')); Os = $os; Url = $url; Info = $info; Web = $false }
     })
+    $ids = @{}; foreach ($p in $all) { $ids[$p.Id] = 1 }
+    $all += @($Extra | Where-Object { $_ -and -not $ids.ContainsKey($_.Id) })
     # Moi ten goi chi giu ban moi nhat; uu tien ban ho tro dung Windows dang dung, de khong hien nham ban chi danh cho Windows khac
     $win = 'Windows 10'; if ($Build -ge 22000) { $win = 'Windows 11' }
     # Goi da khop ma phan cung voi may thi giu dung goi do
@@ -466,11 +489,11 @@ function Set-Advice($List, $Devices, $Plan, $Apps, $Bios) {
     foreach ($p in $List) {
         $x = @($Plan | Where-Object { $_.Package.Name -eq $p.Name }); $a = @($Apps | Where-Object { $_.Package.Name -eq $p.Name })
         $lack = @($x | Where-Object { $_.Need -and $_.Device.Missing }); $old = @($x | Where-Object { $_.Need -and -not $_.Device.Missing })
-        if ($p.Path -notmatch '\.exe$' -or $p.Sha256 -notmatch '^[0-9A-Fa-f]{64}$') { $p.Note = 'Chi tai thu cong' }
+        if ($p.Path -notmatch '\.exe$' -or (-not $p.Web -and $p.Sha256 -notmatch '^[0-9A-Fa-f]{64}$')) { $p.Note = 'Chi tai thu cong' }
         elseif ($p.Type -eq 'BIOS') { if ($Bios) { $p.Note = "Co ban moi, dang dung $($Bios.Have)" } else { $p.Note = 'Khong thay ban moi hon' } }
         elseif (-not $p.Fit) { $p.Note = 'Khong ghi ho tro Windows nay' }
         elseif ($lack.Count) { $p.Note = 'THIEU DRIVER'; $p.Tick = $true }
-        elseif ($p.Type -eq 'DRVR' -and $hint[$p.Group] -and $p.Name -match $hint[$p.Group] -and -not (Get-Marked $p.Id)) { $p.Note = 'NEN CAI, may con thieu driver nhom nay'; $p.Tick = $true }
+        elseif ($p.Type -eq 'DRVR' -and $hint[$p.Group] -and $p.Name -match $hint[$p.Group] -and $p.Name -notmatch 'Firmware' -and -not (Get-Marked $p.Id)) { $p.Note = 'NEN CAI, may con thieu driver nhom nay'; $p.Tick = $true }
         elseif ($a.Count) { if ($a[0].Installed) { $p.Note = 'Da co' } else { $p.Note = 'Chua cai'; $p.Tick = $true } }
         elseif ($old.Count) { $p.Note = "Co ban moi, dang dung $($old[0].Device.Version)" }
         elseif ($x.Count) { $p.Note = 'Da moi nhat' }
@@ -478,7 +501,7 @@ function Set-Advice($List, $Devices, $Plan, $Apps, $Bios) {
     }
 }
 
-function Show-Picker($List, [string]$Title) {
+function Show-Picker($List, [string]$Title, [string]$WebUrl) {
     # Bang chon goi. Tra ve Items = cac goi da tich (rong neu dong bang); loi thi tra ve $null de dung menu chu.
     try {
         Add-Type -AssemblyName System.Windows.Forms, System.Drawing -ErrorAction Stop
@@ -498,7 +521,7 @@ function Show-Picker($List, [string]$Title) {
             if (-not $groups.ContainsKey($p.Group)) { $g = New-Object Windows.Forms.ListViewGroup($p.Group, $p.Group); [void]$lv.Groups.Add($g); $groups[$p.Group] = $g }
             $i = New-Object Windows.Forms.ListViewItem($p.Name)
             $d = ''; if ($p.Date -gt [datetime]::MinValue) { $d = $p.Date.ToString('dd/MM/yyyy') }
-            foreach ($t in $p.Version, $d, "$([math]::Max(1, [math]::Round($p.Size / 1MB)))", $p.Note) { [void]$i.SubItems.Add("$t") }
+            foreach ($t in $p.Version, $d, $(if ($p.Size) { [math]::Max(1, [math]::Round($p.Size / 1MB)) } else { '?' }), $p.Note) { [void]$i.SubItems.Add("$t") }
             $i.Group = $groups[$p.Group]; $i.Tag = $p; $i.Checked = $p.Tick
             if ($p.Tick) { $i.ForeColor = [Drawing.Color]::Firebrick } elseif ($p.Note -eq 'Chi tai thu cong') { $i.ForeColor = [Drawing.Color]::Gray }
             [void]$lv.Items.Add($i)
@@ -517,7 +540,9 @@ function Show-Picker($List, [string]$Title) {
         $none = & $mk 'Bo tich het' 120
         $rec.Add_Click({ foreach ($i in $lv.Items) { $i.Checked = $i.Tag.Tick } })
         $none.Add_Click({ foreach ($i in $lv.Items) { $i.Checked = $false } })
-        $bar.Controls.AddRange([Windows.Forms.Control[]]@($ok, $no, $rec, $none))
+        $web = & $mk 'Mo trang Dell' 120
+        $web.Add_Click({ Start-Process $WebUrl })
+        $bar.Controls.AddRange([Windows.Forms.Control[]]@($ok, $no, $rec, $none, $web))
 
         $f.Controls.Add($lv); $f.Controls.Add($top); $f.Controls.Add($bar)
         $f.AcceptButton = $ok; $f.CancelButton = $no
@@ -552,7 +577,7 @@ function Get-LinkTable($All, $Result) {
             $st = $p.Note; if ($Result[$p.Id]) { $st = $Result[$p.Id] }
             $cls = ''; if ($st -like 'Da cai*') { $cls = 'ok' } elseif ($Result[$p.Id] -or $p.Tick) { $cls = 'bad' }
             $d = ''; if ($p.Date -gt [datetime]::MinValue) { $d = $p.Date.ToString('dd/MM/yyyy') }
-            $size = "$([math]::Round($p.Size / 1MB)) MB"; if ($p.Size -lt 1MB) { $size = '< 1 MB' }
+            $size = "$([math]::Round($p.Size / 1MB)) MB"; if ($p.Size -lt 1MB) { $size = '< 1 MB' }; if (-not $p.Size) { $size = '' }
             $more = ''; if ($p.Info) { $more = " - <a href='$(& $e $p.Info)'>trang Dell</a>" }
             $html += "<tr><td><a href='$(& $e $p.Url)'>$(& $e $p.Name)</a><br><small>$(& $e $p.Kind)$more</small></td><td>$(& $e $p.Version)</td><td>$d</td><td>$size</td><td>$(& $e $p.Os)</td><td class='$cls'>$(& $e $st)</td></tr>`n"
         }
@@ -641,11 +666,12 @@ function Main {
 
         $mode = 3
         if ($Only -ne 'audio') { $script:Extra = '' }
-        $list = @(); try { $list = @(Get-DellList $catalog $plan $apps); Set-Advice $list $devices $plan $apps $bios } catch { Log "Khong lap duoc danh sach goi: $($_.Exception.Message)" 'Yellow' }
+        $list = @(); try { $list = @(Get-DellList $catalog $plan $apps @(Get-ExtraPackage "$($cs.Model)")); Set-Advice $list $devices $plan $apps $bios } catch { Log "Khong lap duoc danh sach goi: $($_.Exception.Message)" 'Yellow' }
+        $page = 'https://www.dell.com/support/home/'; if ($serial -match '^[A-Za-z0-9]{5,7}$') { $page = "https://www.dell.com/support/home/en-us/product-support/servicetag/$serial/drivers" }
         $box = $null
         if ($Only -ne 'audio' -and $list.Count) {
             Log "Mo bang chon $($list.Count) goi Dell. Tich goi can cai roi bam Cai dat..." 'Cyan'
-            $box = @(Show-Picker $list "Driver Dell - $($cs.Model) - $serial")[-1]
+            $box = @(Show-Picker $list "Driver Dell - $($cs.Model) - $serial" $page)[-1]
         }
         if ($Only -eq 'audio') { $mode = 4 }
         elseif ($box) { if (@($box.Items).Count) { $mode = 5 } }
@@ -673,13 +699,13 @@ function Main {
             if ($why) { Log "$($p.Name): $why" 'Yellow'; $result[$p.Id] = $why; $todo = @($todo | Where-Object { $_.Id -ne $p.Id }) }
         }
         if ($todo.Count) {
-            $mb = [math]::Round((($todo | Measure-Object Size -Sum).Sum) / 1MB)
+            $mb = [math]::Round((($todo | Measure-Object Size -Sum).Sum) / 1MB) + 200 * @($todo | Where-Object { -not $_.Size }).Count   # goi khong ro dung luong: tinh 200 MB
             $free = [math]::Round((Get-PSDrive ($env:SystemRoot.Substring(0, 1))).Free / 1MB)
             if ($free -lt $mb * 3 + 1000) { Log "O dia con $free MB, can khoang $($mb * 3 + 1000) MB. Hay don bot roi chay lai." 'Red'; return }
             Log 'Tao diem khoi phuc he thong...'
             try { Checkpoint-Computer -Description 'Truoc khi cai driver Dell' -RestorePointType DEVICE_DRIVER_INSTALL -ErrorAction Stop -WarningAction Stop; Log '  Xong.' }
             catch { Log "  Khong tao duoc, van tiep tuc: $($_.Exception.Message)" 'Yellow' }
-            Log "Dang tai $($todo.Count) goi, tong $mb MB..." 'Cyan'
+            Log "Dang tai $($todo.Count) goi, khoang $mb MB..." 'Cyan'
             Save-Package $todo
             Log 'Dang cai, man hinh co the nhay va mang co the ngat vai giay...' 'Cyan'
             foreach ($p in $todo) {
