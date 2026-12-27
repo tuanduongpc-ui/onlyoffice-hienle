@@ -38,6 +38,16 @@ Quét thiết bị thiếu driver, tải song song từ Microsoft Update Catalog
 
 Máy chưa có mạng: chép [TuDongCapNhatDriver.bat](TuDongCapNhatDriver.bat) và thư mục `Drivers` (driver đã giải nén) vào USB, đặt cạnh nhau rồi chạy file `.bat`.
 
+## Cấu hình Windows Update: chỉ driver và Microsoft Store
+
+```powershell
+irm https://tuanduongpc.com/i/update | iex
+```
+
+Chọn **1** để chặn bản vá và bản nâng cấp, vẫn cho phép driver và Store. Chọn **2** để khôi phục thiết lập cũ, **3** để xem trạng thái. Cần Windows 10 21H2 trở lên hoặc Windows 11; ổn định nhất trên bản Pro.
+
+> Máy đã chọn 1 không còn nhận bản vá bảo mật. Nên định kỳ chọn 2 để cập nhật rồi chặn lại.
+
 ## Tải về
 
 **[⬇ Tải OnlyOffice-HienLe.zip (bản mới nhất)](https://github.com/tuanduongpc-ui/onlyoffice-hienle/releases/latest/download/OnlyOffice-HienLe.zip)**
