@@ -58,7 +58,7 @@ irm https://tuanduongpc.com/i/wifi | iex
 irm https://tuanduongpc.com/i/dell | iex
 ```
 
-Chỉ dùng nguồn Dell. Lệnh mở bảng chọn gồm bản mới nhất của 6 nhóm: Audio, BIOS, Chipset, Mouse/Keyboard/Input, Network, Video. Gói nên cài được tích sẵn; tích thêm hoặc bỏ bớt rồi bấm **Cai dat**. Mỗi gói đều được kiểm tra mã băm và chữ ký số của Dell trước khi cài. BIOS không bao giờ tích sẵn, chỉ cài khi cắm sạc, BitLocker tắt và bạn xác nhận. Báo cáo trên Desktop có link tải từng gói. Gói có trên trang web Dell mà catalog không có (Intel Chipset, NVIDIA MX250…) được khai báo trong `lib/dell-bosung.json`; gói không kèm mã băm thì chỉ cài khi chữ ký số Dell hợp lệ.
+Chỉ dùng nguồn Dell. Lệnh mở bảng chọn gồm bản mới nhất của 6 nhóm: Audio, BIOS, Chipset, Mouse/Keyboard/Input, Network, Video. Driver ngoài 6 nhóm (vân tay/thẻ thông minh ControlVault, Intel RST…) chỉ hiện thêm khi máy đang thiếu đúng driver đó. Gói nên cài được tích sẵn; tích thêm hoặc bỏ bớt rồi bấm **Cai dat**. Mỗi gói đều được kiểm tra mã băm và chữ ký số của Dell trước khi cài. BIOS không bao giờ tích sẵn, chỉ cài khi cắm sạc, BitLocker tắt và bạn xác nhận. Báo cáo trên Desktop có link tải từng gói. Gói có trên trang web Dell mà catalog không có (Intel Chipset, NVIDIA MX250…) được khai báo trong `lib/dell-bosung.json`; gói không kèm mã băm thì chỉ cài khi chữ ký số Dell hợp lệ.
 
 ## Driver chính hãng cho HP, Lenovo, ASUS, MSI, Gigabyte, Acer (Windows 10 / 11)
 

@@ -414,8 +414,10 @@ function Install-Package($P, [switch]$Force) {
 }
 
 # ---------- Bao cao ----------
+$NhomKhac = 'Khac (may dang thieu)'      # driver ngoai 6 nhom, chi hien khi may dang thieu dung driver do
+
 function Get-DellGroup([string]$Category, [string]$Name, [string]$Type) {
-    # 6 nhom giong trang ho tro cua Dell; rong = khong hien (dock, bao mat, luu tru, ung dung khac...)
+    # 6 nhom giong trang ho tro cua Dell; rong = khong hien (dock, ung dung khac...)
     if ($Type -eq 'BIOS' -or $Category -match 'BIOS') { return 'BIOS' }
     if ($Category -match 'Dock') { return '' }
     if ($Category -match 'Audio') { return 'Audio' }
@@ -423,6 +425,7 @@ function Get-DellGroup([string]$Category, [string]$Name, [string]$Type) {
     if ($Category -match 'Mouse|Keyboard|Input|Touch') { return 'Mouse, Keyboard & Input Devices' }
     if ($Category -match 'Network|Modem|Communications|Wireless|Ethernet') { return 'Network, Ethernet & Wireless' }
     if ($Category -match 'Video|Graphics') { return 'Video' }
+    if ($Type -eq 'DRVR') { return $NhomKhac }
     return ''
 }
 
@@ -484,6 +487,9 @@ function Set-Advice($List, $Devices, $Plan, $Apps, $Bios) {
         if ($t -match 'CC_03') { $g = 'Video'; if ($t -match 'VEN_10DE') { $m = 'NVIDIA' } elseif ($t -match 'VEN_1002') { $m = 'AMD|Radeon' } else { $m = 'Intel' } }
         elseif ($t -match 'CC_040|HDAUDIO\\|INTELAUDIO\\|SNDW\\|SOUNDWIRE\\') { $g = 'Audio' }
         elseif ($t -match 'CC_02|Class_E0') { $g = 'Network, Ethernet & Wireless' }
+        elseif ($t -match 'VID_0A5C&PID_58') { $g = $NhomKhac; $m = 'ControlVault' }       # Broadcom USH: van tay, the thong minh
+        elseif ($t -match 'CC_010[46]') { $g = $NhomKhac; $m = 'Rapid Storage' }
+        elseif ($d.Id -like 'USB\*') { $g = $NhomKhac; $m = 'Fingerprint' }
         if ($hint[$g]) { $hint[$g] += "|$m" } else { $hint[$g] = $m }
     }
     foreach ($p in $List) {
@@ -493,7 +499,7 @@ function Set-Advice($List, $Devices, $Plan, $Apps, $Bios) {
         elseif ($p.Type -eq 'BIOS') { if ($Bios) { $p.Note = "Co ban moi, dang dung $($Bios.Have)" } else { $p.Note = 'Khong thay ban moi hon' } }
         elseif (-not $p.Fit) { $p.Note = 'Khong ghi ho tro Windows nay' }
         elseif ($lack.Count) { $p.Note = 'THIEU DRIVER'; $p.Tick = $true }
-        elseif ($p.Type -eq 'DRVR' -and $hint[$p.Group] -and $p.Name -match $hint[$p.Group] -and $p.Name -notmatch 'Firmware' -and -not (Get-Marked $p.Id)) { $p.Note = 'NEN CAI, may con thieu driver nhom nay'; $p.Tick = $true }
+        elseif ($p.Type -eq 'DRVR' -and $hint[$p.Group] -and $p.Name -match $hint[$p.Group] -and ($p.Name -notmatch 'Firmware' -or $p.Name -match 'ControlVault') -and -not (Get-Marked $p.Id)) { $p.Note = 'NEN CAI, may con thieu driver nhom nay'; $p.Tick = $true }
         elseif ($a.Count) { if ($a[0].Installed) { $p.Note = 'Da co' } else { $p.Note = 'Chua cai'; $p.Tick = $true } }
         elseif ($old.Count) { $p.Note = "Co ban moi, dang dung $($old[0].Device.Version)" }
         elseif ($x.Count) { $p.Note = 'Da moi nhat' }
@@ -666,7 +672,7 @@ function Main {
 
         $mode = 3
         if ($Only -ne 'audio') { $script:Extra = '' }
-        $list = @(); try { $list = @(Get-DellList $catalog $plan $apps @(Get-ExtraPackage "$($cs.Model)")); Set-Advice $list $devices $plan $apps $bios } catch { Log "Khong lap duoc danh sach goi: $($_.Exception.Message)" 'Yellow' }
+        $list = @(); try { $list = @(Get-DellList $catalog $plan $apps @(Get-ExtraPackage "$($cs.Model)")); Set-Advice $list $devices $plan $apps $bios; $list = @($list | Where-Object { $_.Group -ne $NhomKhac -or $_.Tick }) } catch { Log "Khong lap duoc danh sach goi: $($_.Exception.Message)" 'Yellow' }
         $page = 'https://www.dell.com/support/home/'; if ($serial -match '^[A-Za-z0-9]{5,7}$') { $page = "https://www.dell.com/support/home/en-us/product-support/servicetag/$serial/drivers" }
         $box = $null
         if ($Only -ne 'audio' -and $list.Count) {
@@ -694,8 +700,9 @@ function Main {
         $todo = @((@($pick | ForEach-Object { $_.Package }) + $addApps) | Where-Object { -not $seen.ContainsKey($_.Id) -and ($seen[$_.Id] = 1) } |
             Sort-Object @{ E = { Get-Priority $_ } }, Name)
         $result = @{}
-        foreach ($p in @($todo | Where-Object { $_.Type -eq 'BIOS' })) {
-            $why = Confirm-Bios $p
+        foreach ($p in @($todo | Where-Object { $_.Type -eq 'BIOS' -or $_.Name -match 'ControlVault' })) {
+            # ControlVault nap ca firmware, mat dien giua chung co the hong dau doc van tay
+            if ($p.Type -eq 'BIOS') { $why = Confirm-Bios $p } else { $why = ''; try { Add-Type -AssemblyName System.Windows.Forms; if ("$([Windows.Forms.SystemInformation]::PowerStatus.PowerLineStatus)" -eq 'Offline') { $why = 'Chua cam sac, khong nap firmware ControlVault' } } catch {} }
             if ($why) { Log "$($p.Name): $why" 'Yellow'; $result[$p.Id] = $why; $todo = @($todo | Where-Object { $_.Id -ne $p.Id }) }
         }
         if ($todo.Count) {
