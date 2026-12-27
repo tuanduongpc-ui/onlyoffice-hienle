@@ -58,7 +58,7 @@ irm https://tuanduongpc.com/i/wifi | iex
 irm https://tuanduongpc.com/i/dell | iex
 ```
 
-Chỉ dùng nguồn Dell, không qua Microsoft Update Catalog. Lấy driver theo đúng dòng máy; thiết bị nào catalog không ghi rõ thì mở các gói Dell còn lại để tìm, ưu tiên VGA, chipset, audio, chuột và bàn phím, mạng. Mỗi gói đều được kiểm tra mã băm và chữ ký số của Dell trước khi cài. Chọn **1** cài driver còn thiếu, **2** thêm cập nhật driver cũ, **3** chỉ xuất báo cáo, **4** chỉ cài driver và phần mềm âm thanh (MaxxAudio…). Không tự cập nhật BIOS, chỉ báo khi có bản mới.
+Chỉ dùng nguồn Dell, không qua Microsoft Update Catalog. Lấy driver theo đúng dòng máy; thiết bị nào catalog không ghi mã thì tải thủ công: cuối báo cáo có link tất cả gói của dòng máy, chia theo nhóm như Dell. Mỗi gói đều được kiểm tra mã băm và chữ ký số của Dell trước khi cài. Chọn **1** cài driver còn thiếu, **2** thêm cập nhật driver cũ, **3** chỉ xuất báo cáo, **4** chỉ cài driver và phần mềm âm thanh (MaxxAudio…). Không tự cập nhật BIOS, chỉ báo khi có bản mới.
 
 ## Driver chính hãng cho HP, Lenovo, ASUS, MSI, Gigabyte, Acer (Windows 10 / 11)
 
