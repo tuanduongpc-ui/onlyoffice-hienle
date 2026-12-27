@@ -325,6 +325,7 @@ function Install-AudioApp($P) {
 function Get-Priority($P) {
     # Thu tu uu tien: VGA, chipset, audio, chuot va ban phim, mang, roi cac loai khac
     $c = "$($P.Category)"; $n = "$($P.Name)"
+    if ($P.Type -eq 'BIOS') { return 9 }      # BIOS luon cai sau cung
     if ($P.Type -eq 'APAC') { return 3 }      # phan mem am thanh, ngay sau driver audio
     if ($c -match 'Video|Graphics|Display' -or $n -match 'Graphics Driver') { return 0 }
     if ($c -match 'Chipset') { return 1 }
@@ -390,7 +391,7 @@ function Test-Package($P) {
 }
 
 function Install-Package($P, [switch]$Force) {
-    if ($P.Type -ne 'APAC') { Log "  $($P.Name) $($P.Version)" 'White' }
+    if ($P.Type -ne 'APAC' -or $P.Category -notmatch 'Audio') { Log "  $($P.Name) $($P.Version)" 'White' }
     $bad = Test-Package $P
     if ($bad) { return $bad }
     $log = Join-Path $Work ($P.Id + '.log')
@@ -412,35 +413,148 @@ function Install-Package($P, [switch]$Force) {
 }
 
 # ---------- Bao cao ----------
-function Get-LinkTable($Catalog) {
-    # Goi moi nhat trong catalog cua dong may, chia theo nhom cua Dell, kem link tai truc tiep
-    $e = { param($x) [Net.WebUtility]::HtmlEncode("$x") }
+function Get-DellGroup([string]$Category, [string]$Name, [string]$Type) {
+    # 6 nhom giong trang ho tro cua Dell; rong = khong hien (dock, bao mat, luu tru, ung dung khac...)
+    if ($Type -eq 'BIOS' -or $Category -match 'BIOS') { return 'BIOS' }
+    if ($Category -match 'Dock') { return '' }
+    if ($Category -match 'Audio') { return 'Audio' }
+    if ($Category -match 'Chipset') { return 'Chipset' }
+    if ($Category -match 'Mouse|Keyboard|Input|Touch') { return 'Mouse, Keyboard & Input Devices' }
+    if ($Category -match 'Network|Modem|Communications|Wireless|Ethernet') { return 'Network, Ethernet & Wireless' }
+    if ($Category -match 'Video|Graphics') { return 'Video' }
+    return ''
+}
+
+function Get-DellList($Catalog, $Plan, $Apps) {
+    # Goi moi nhat trong catalog cua dong may, thuoc 6 nhom tren
     $all = @(foreach ($c in (Get-Node $Catalog.DocumentElement 'SoftwareComponent')) {
         try { $url = [uri]::EscapeUriString((Get-DellUrl $c.GetAttribute('path'))) } catch { continue }
         $type = ''; $t = Get-Node $c 'ComponentType'; if ($t.Count) { $type = $t[0].GetAttribute('value') }
         $kind = switch ($type) { 'DRVR' { 'Driver' } 'BIOS' { 'BIOS' } 'FRMW' { 'Firmware' } 'APAC' { 'Ung dung' } 'APP' { 'Ung dung' } default { $type } }
-        $group = Get-Text $c 'Category/Display'; if (-not $group) { $group = 'Khac' }
+        $cat = Get-Text $c 'Category/Display'; $name = Get-Text $c 'Name/Display'
+        $group = Get-DellGroup $cat $name $type
+        if (-not $group) { continue }
         $date = [datetime]::MinValue
         [void][datetime]::TryParse($c.GetAttribute('dateTime'), [Globalization.CultureInfo]::InvariantCulture, 'None', [ref]$date)
         $os = @($(foreach ($o in (Get-Node $c 'SupportedOperatingSystems/OperatingSystem')) { [regex]::Match((Get-Text $o 'Display'), 'Windows \d+').Value }) | Where-Object { $_ } | Sort-Object -Unique) -join ', '
         $info = ''; $n = Get-Node $c 'ImportantInfo'; if ($n.Count) { $info = $n[0].GetAttribute('URL') }
         if ($info -notmatch '^https?://www\.dell\.com/') { $info = '' }
-        [pscustomobject]@{ Type = $type; Kind = $kind; Category = $group; Name = (Get-Text $c 'Name/Display'); Version = $c.GetAttribute('vendorVersion'); Date = $date; Size = [long]('0' + $c.GetAttribute('size')); Os = $os; Url = $url; Info = $info }
+        [pscustomobject]@{ Type = $type; Kind = $kind; Group = $group; Category = $cat; Name = $name; Id = $c.GetAttribute('releaseID'); Path = $c.GetAttribute('path'); Sha256 = (Get-Sha256 $c); Fit = 0; Note = ''; Tick = $false; Version = $c.GetAttribute('vendorVersion'); Date = $date; Size = [long]('0' + $c.GetAttribute('size')); Os = $os; Url = $url; Info = $info }
     })
     # Moi ten goi chi giu ban moi nhat; uu tien ban ho tro dung Windows dang dung, de khong hien nham ban chi danh cho Windows khac
     $win = 'Windows 10'; if ($Build -ge 22000) { $win = 'Windows 11' }
+    # Goi da khop ma phan cung voi may thi giu dung goi do
+    $keep = @{}; foreach ($x in @($Plan) + @($Apps)) { if ($x) { $keep[$x.Package.Id] = 1 } }
     $seen = @{}
-    $all = @($all | Sort-Object @{ E = { [int]($_.Os -eq '' -or $_.Os -match $win) } }, Date -Descending | Where-Object { $k = $_.Category + '|' + $_.Name; -not $seen.ContainsKey($k) -and ($seen[$k] = 1) })
+    foreach ($p in $all) { $p.Fit = [int]($p.Os -eq '' -or $p.Os -match $win) }
+    $all | Sort-Object @{ E = { [int]$keep.ContainsKey($_.Id) } }, Fit, Date -Descending |
+        Where-Object { $k = $_.Group + '|' + $_.Name; -not $seen.ContainsKey($k) -and ($seen[$k] = 1) } | Sort-Object Group, Name
+}
+
+function Set-Advice($List, $Devices, $Plan, $Apps, $Bios) {
+    # Ghi tinh trang tung goi va tich san goi nen cai
+    $hint = @{}      # nhom -> mau ten goi hop voi thiet bi con thieu ma catalog khong ghi ma
+    $known = @($Plan | ForEach-Object { $_.Device.Id })
+    foreach ($d in @($Devices | Where-Object { $_.Missing -and $known -notcontains $_.Id })) {
+        $t = $d.Ids -join ' '
+        $g = 'Chipset'; $m = '.'
+        if ($t -match 'CC_03') { $g = 'Video'; if ($t -match 'VEN_10DE') { $m = 'NVIDIA' } elseif ($t -match 'VEN_1002') { $m = 'AMD|Radeon' } else { $m = 'Intel' } }
+        elseif ($t -match 'CC_040|HDAUDIO\\|INTELAUDIO\\|SNDW\\|SOUNDWIRE\\') { $g = 'Audio' }
+        elseif ($t -match 'CC_02|Class_E0') { $g = 'Network, Ethernet & Wireless' }
+        if ($hint[$g]) { $hint[$g] += "|$m" } else { $hint[$g] = $m }
+    }
+    foreach ($p in $List) {
+        $x = @($Plan | Where-Object { $_.Package.Name -eq $p.Name }); $a = @($Apps | Where-Object { $_.Package.Name -eq $p.Name })
+        $lack = @($x | Where-Object { $_.Need -and $_.Device.Missing }); $old = @($x | Where-Object { $_.Need -and -not $_.Device.Missing })
+        if ($p.Path -notmatch '\.exe$' -or $p.Sha256 -notmatch '^[0-9A-Fa-f]{64}$') { $p.Note = 'Chi tai thu cong' }
+        elseif ($p.Type -eq 'BIOS') { if ($Bios) { $p.Note = "Co ban moi, dang dung $($Bios.Have)" } else { $p.Note = 'Khong thay ban moi hon' } }
+        elseif (-not $p.Fit) { $p.Note = 'Khong ghi ho tro Windows nay' }
+        elseif ($lack.Count) { $p.Note = 'THIEU DRIVER'; $p.Tick = $true }
+        elseif ($p.Type -eq 'DRVR' -and $hint[$p.Group] -and $p.Name -match $hint[$p.Group] -and -not (Get-Marked $p.Id)) { $p.Note = 'NEN CAI, may con thieu driver nhom nay'; $p.Tick = $true }
+        elseif ($a.Count) { if ($a[0].Installed) { $p.Note = 'Da co' } else { $p.Note = 'Chua cai'; $p.Tick = $true } }
+        elseif ($old.Count) { $p.Note = "Co ban moi, dang dung $($old[0].Device.Version)" }
+        elseif ($x.Count) { $p.Note = 'Da moi nhat' }
+        elseif (Get-Marked $p.Id) { $p.Note = 'Da cai truoc do' }
+    }
+}
+
+function Show-Picker($List, [string]$Title) {
+    # Bang chon goi. Tra ve Items = cac goi da tich (rong neu dong bang); loi thi tra ve $null de dung menu chu.
+    try {
+        Add-Type -AssemblyName System.Windows.Forms, System.Drawing -ErrorAction Stop
+        [Windows.Forms.Application]::EnableVisualStyles()
+        $f = New-Object Windows.Forms.Form
+        $f.Text = $Title; $f.StartPosition = 'CenterScreen'; $f.TopMost = $true
+        $f.Font = New-Object Drawing.Font('Segoe UI', 10)
+        $area = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+        $f.Size = New-Object Drawing.Size([math]::Min(1100, $area.Width - 20), [math]::Min(760, $area.Height - 20))
+
+        $lv = New-Object Windows.Forms.ListView
+        $lv.Dock = 'Fill'; $lv.View = 'Details'; $lv.CheckBoxes = $true; $lv.FullRowSelect = $true; $lv.ShowGroups = $true; $lv.HideSelection = $false
+        $w = $f.ClientSize.Width - 30
+        foreach ($c in @(@('Goi', 0.42), @('Phien ban', 0.14), @('Ngay', 0.09), @('MB', 0.06), @('Tinh trang', 0.28))) { [void]$lv.Columns.Add($c[0], [int]($w * $c[1])) }
+        $groups = @{}
+        foreach ($p in $List) {
+            if (-not $groups.ContainsKey($p.Group)) { $g = New-Object Windows.Forms.ListViewGroup($p.Group, $p.Group); [void]$lv.Groups.Add($g); $groups[$p.Group] = $g }
+            $i = New-Object Windows.Forms.ListViewItem($p.Name)
+            $d = ''; if ($p.Date -gt [datetime]::MinValue) { $d = $p.Date.ToString('dd/MM/yyyy') }
+            foreach ($t in $p.Version, $d, "$([math]::Max(1, [math]::Round($p.Size / 1MB)))", $p.Note) { [void]$i.SubItems.Add("$t") }
+            $i.Group = $groups[$p.Group]; $i.Tag = $p; $i.Checked = $p.Tick
+            if ($p.Tick) { $i.ForeColor = [Drawing.Color]::Firebrick } elseif ($p.Note -eq 'Chi tai thu cong') { $i.ForeColor = [Drawing.Color]::Gray }
+            [void]$lv.Items.Add($i)
+        }
+
+        $top = New-Object Windows.Forms.Label
+        $top.Dock = 'Top'; $top.Height = 34; $top.TextAlign = 'MiddleLeft'; $top.Padding = New-Object Windows.Forms.Padding(8, 0, 0, 0)
+        $top.Text = 'Tich goi can cai roi bam Cai dat. Goi mau do la goi nen cai, da tich san.'
+
+        $bar = New-Object Windows.Forms.FlowLayoutPanel
+        $bar.Dock = 'Bottom'; $bar.Height = 54; $bar.FlowDirection = 'RightToLeft'; $bar.Padding = New-Object Windows.Forms.Padding(6)
+        $mk = { param($text, $width) $b = New-Object Windows.Forms.Button; $b.Text = $text; $b.Width = $width; $b.Height = 36; $b }
+        $ok = & $mk 'Cai dat' 130; $ok.DialogResult = 'OK'
+        $no = & $mk 'Khong cai, xem bao cao' 190; $no.DialogResult = 'Cancel'
+        $rec = & $mk 'Tich goi nen cai' 150
+        $none = & $mk 'Bo tich het' 120
+        $rec.Add_Click({ foreach ($i in $lv.Items) { $i.Checked = $i.Tag.Tick } })
+        $none.Add_Click({ foreach ($i in $lv.Items) { $i.Checked = $false } })
+        $bar.Controls.AddRange([Windows.Forms.Control[]]@($ok, $no, $rec, $none))
+
+        $f.Controls.Add($lv); $f.Controls.Add($top); $f.Controls.Add($bar)
+        $f.AcceptButton = $ok; $f.CancelButton = $no
+        $f.Add_Shown({ $f.Activate() })
+        $ans = $f.ShowDialog()
+        $sel = @(); if ("$ans" -eq 'OK') { $sel = @(foreach ($i in $lv.Items) { if ($i.Checked -and $i.Tag.Note -ne 'Chi tai thu cong') { $i.Tag } }) }
+        $f.Dispose()
+        return [pscustomobject]@{ Items = $sel }
+    } catch { Log "Khong mo duoc bang chon: $($_.Exception.Message)" 'Yellow'; return $null }
+}
+
+function Confirm-Bios($P) {
+    # Cap nhat BIOS loi co the lam may khong khoi dong: chi cho cai khi cam sac, BitLocker tat va nguoi dung xac nhan. Tra ve ly do neu khong cai.
+    if ("$([Windows.Forms.SystemInformation]::PowerStatus.PowerLineStatus)" -eq 'Offline') { return 'Chua cam sac, khong cap nhat BIOS' }
+    try { $v = Get-CimInstance -Namespace 'root\cimv2\Security\MicrosoftVolumeEncryption' -ClassName Win32_EncryptableVolume -Filter "DriveLetter='$env:SystemDrive'" -ErrorAction Stop; if ($v.ProtectionStatus -eq 1) { return 'BitLocker dang bat, hay tam dung BitLocker roi cap nhat BIOS' } } catch {}
+    $own = New-Object Windows.Forms.Form; $own.TopMost = $true      # de hop thoai nam tren cua so PowerShell
+    $m = "Cap nhat BIOS $($P.Version)?`n`nPhai cam sac, khong tat may trong luc cap nhat. BIOS se duoc nap khi khoi dong lai."
+    if ("$([Windows.Forms.MessageBox]::Show($own, $m, 'Cap nhat BIOS', 'YesNo', 'Warning', 'Button2'))" -ne 'Yes') { return 'Khong cap nhat BIOS theo lua chon' }
+    return ''
+}
+
+function Get-LinkTable($All, $Result) {
+    # Link tai truc tiep, chia theo nhom
+    $e = { param($x) [Net.WebUtility]::HtmlEncode("$x") }
+    $all = @($All)
     $html = "<h2 id='tai'>Link tai tu Dell: $($all.Count) goi moi nhat cua dong may nay</h2><p>Bam ten goi de tai thang tu downloads.dell.com, tai xong mo file .exe de cai.</p>`n"
-    $groups = @($all | Group-Object Category | Sort-Object @{ E = { @($_.Group | ForEach-Object { Get-Priority $_ } | Sort-Object)[0] } }, Name)
+    $groups = @($all | Group-Object Group | Sort-Object Name)
     $html += '<p>' + (@(for ($i = 0; $i -lt $groups.Count; $i++) { "<a href='#n$i'>$(& $e $groups[$i].Name)</a> ($($groups[$i].Count))" }) -join ' &middot; ') + "</p>`n"
     for ($i = 0; $i -lt $groups.Count; $i++) {
-        $html += "<h3 id='n$i'>$(& $e $groups[$i].Name)</h3><table><tr><th>Goi</th><th>Phien ban</th><th>Ngay</th><th>Dung luong</th><th>Windows</th></tr>`n"
+        $html += "<h3 id='n$i'>$(& $e $groups[$i].Name)</h3><table><tr><th>Goi</th><th>Phien ban</th><th>Ngay</th><th>Dung luong</th><th>Windows</th><th>Tinh trang</th></tr>`n"
         foreach ($p in @($groups[$i].Group | Sort-Object Name)) {
+            $st = $p.Note; if ($Result[$p.Id]) { $st = $Result[$p.Id] }
+            $cls = ''; if ($st -like 'Da cai*') { $cls = 'ok' } elseif ($Result[$p.Id] -or $p.Tick) { $cls = 'bad' }
             $d = ''; if ($p.Date -gt [datetime]::MinValue) { $d = $p.Date.ToString('dd/MM/yyyy') }
             $size = "$([math]::Round($p.Size / 1MB)) MB"; if ($p.Size -lt 1MB) { $size = '< 1 MB' }
             $more = ''; if ($p.Info) { $more = " - <a href='$(& $e $p.Info)'>trang Dell</a>" }
-            $html += "<tr><td><a href='$(& $e $p.Url)'>$(& $e $p.Name)</a><br><small>$(& $e $p.Kind)$more</small></td><td>$(& $e $p.Version)</td><td>$d</td><td>$size</td><td>$(& $e $p.Os)</td></tr>`n"
+            $html += "<tr><td><a href='$(& $e $p.Url)'>$(& $e $p.Name)</a><br><small>$(& $e $p.Kind)$more</small></td><td>$(& $e $p.Version)</td><td>$d</td><td>$size</td><td>$(& $e $p.Os)</td><td class='$cls'>$(& $e $st)</td></tr>`n"
         }
         $html += "</table>`n"
     }
@@ -516,18 +630,25 @@ function Main {
 
         Log "Catalog co $(@($packages | Where-Object { $_.Type -eq 'DRVR' }).Count) goi driver cho dong may nay." 'White'
         Log "Thiet bi thieu hoac loi driver: $($missing.Count)" 'White'
-        foreach ($d in $missing) { $t = 'catalog Dell khong ghi ma nay, tai thu cong theo bao cao'; $q = @($need | Where-Object { $_.Device.Id -eq $d.Id }); if ($q.Count) { $t = $q[0].Package.Name }; Log "  - $($d.Name) (ma $($d.Code)) -> $t" }
+        foreach ($d in $missing) { $t = 'catalog Dell khong ghi ma nay, xem goi NEN CAI trong bang chon'; $q = @($need | Where-Object { $_.Device.Id -eq $d.Id }); if ($q.Count) { $t = $q[0].Package.Name }; Log "  - $($d.Name) (ma $($d.Code)) -> $t" }
         $old = @($need | Where-Object { -not $_.Device.Missing })
         Log "Driver co ban moi hon: $($old.Count)" 'White'
         foreach ($x in $old) { Log "  - $($x.Device.Name): $($x.Device.Version) -> $($x.NewVersion)" }
-        if ($bios) { Log "Co BIOS moi: $($bios.Have) -> $($bios.New) (khong tu cap nhat, xem lien ket trong bao cao)" 'Yellow' }
+        if ($bios) { Log "Co BIOS moi: $($bios.Have) -> $($bios.New) (khong tich san trong bang chon)" 'Yellow' }
 
         foreach ($x in $audio) { Log "Am thanh: $($x.Device.Name), dang dung $($x.Device.Version), ban Dell $($x.NewVersion)" 'White' }
         foreach ($a in $apps) { $t = 'chua cai'; if ($a.Installed) { $t = 'da co' }; Log "Phan mem am thanh: $($a.Package.Name) $($a.Package.Version) ($t)" 'White' }
 
         $mode = 3
         if ($Only -ne 'audio') { $script:Extra = '' }
+        $list = @(); try { $list = @(Get-DellList $catalog $plan $apps); Set-Advice $list $devices $plan $apps $bios } catch { Log "Khong lap duoc danh sach goi: $($_.Exception.Message)" 'Yellow' }
+        $box = $null
+        if ($Only -ne 'audio' -and $list.Count) {
+            Log "Mo bang chon $($list.Count) goi Dell. Tich goi can cai roi bam Cai dat..." 'Cyan'
+            $box = @(Show-Picker $list "Driver Dell - $($cs.Model) - $serial")[-1]
+        }
         if ($Only -eq 'audio') { $mode = 4 }
+        elseif ($box) { if (@($box.Items).Count) { $mode = 5 } }
         elseif ($need.Count -or $newApps.Count -or $audio.Count) {
             Write-Host ''
             Write-Host '  1 = Cai driver con thieu co trong catalog Dell + phan mem am thanh (tu chon sau 15 giay)'
@@ -538,15 +659,19 @@ function Main {
             $mode = $LASTEXITCODE
             if ($mode -eq 3) { $script:Extra = '' } 
         }
-        if ($mode -eq 2) { $pick = $need } elseif ($mode -eq 1) { $pick = @($need | Where-Object { $_.Device.Missing }) } elseif ($mode -eq 4) { $pick = $audio } else { $pick = @() }
+        if ($mode -eq 2) { $pick = $need } elseif ($mode -eq 1) { $pick = @($need | Where-Object { $_.Device.Missing }) } elseif ($mode -eq 4) { $pick = $audio } elseif ($mode -eq 5) { $pick = @($box.Items | ForEach-Object { [pscustomobject]@{ Package = $_ } }) } else { $pick = @() }
 
         # Mot goi co the dung cho nhieu thiet bi. Thu tu cai: xem Get-Priority.
         $seen = @{}
-        $addApps = @(); if ($mode -ne 3) { $addApps = @($newApps | ForEach-Object { $_.Package }) }
+        $addApps = @(); if ($mode -ne 3 -and $mode -ne 5) { $addApps = @($newApps | ForEach-Object { $_.Package }) }
         # Ung dung cai sau driver am thanh nhung truoc card mang, vi can mang de vao Microsoft Store
         $todo = @((@($pick | ForEach-Object { $_.Package }) + $addApps) | Where-Object { -not $seen.ContainsKey($_.Id) -and ($seen[$_.Id] = 1) } |
             Sort-Object @{ E = { Get-Priority $_ } }, Name)
         $result = @{}
+        foreach ($p in @($todo | Where-Object { $_.Type -eq 'BIOS' })) {
+            $why = Confirm-Bios $p
+            if ($why) { Log "$($p.Name): $why" 'Yellow'; $result[$p.Id] = $why; $todo = @($todo | Where-Object { $_.Id -ne $p.Id }) }
+        }
         if ($todo.Count) {
             $mb = [math]::Round((($todo | Measure-Object Size -Sum).Sum) / 1MB)
             $free = [math]::Round((Get-PSDrive ($env:SystemRoot.Substring(0, 1))).Free / 1MB)
@@ -558,7 +683,7 @@ function Main {
             Save-Package $todo
             Log 'Dang cai, man hinh co the nhay va mang co the ngat vai giay...' 'Cyan'
             foreach ($p in $todo) {
-                if ($p.Type -eq 'APAC') { $res = @(Install-AudioApp $p)[-1] } else { $res = @(Install-Package $p)[-1] }
+                if ($p.Type -eq 'APAC' -and $p.Category -match 'Audio') { $res = @(Install-AudioApp $p)[-1] } else { $res = @(Install-Package $p)[-1] }
                 if ($mode -eq 4 -and $p.Type -eq 'DRVR' -and $res -like 'Goi tu choi*') {
                     Write-Host '     Driver am thanh dang dung bang hoac moi hon ban Dell. MaxxAudio can dung ban Dell.'
                     Write-Host '     Cai de ban Dell? [C = Co, K = Khong, tu chon K sau 30 giay] ' -NoNewline
@@ -571,7 +696,7 @@ function Main {
             & pnputil.exe /scan-devices | Out-Null
             Start-Sleep -Seconds 5
         }
-        if ($mode -eq 1 -or $mode -eq 2) {
+        if ($mode -eq 1 -or $mode -eq 2 -or $mode -eq 5) {
             # Thiet bi moi hien ra (thuong la chip am thanh Realtek sau khi cai driver Intel): cai dung goi Dell
             $had = @{}; foreach ($d in $devices) { $had[$d.Id] = 1 }
             $more = @(Select-Package @(Get-Device | Where-Object { -not $had.ContainsKey($_.Id) }) $packages | Where-Object { $_.Need -and -not $result.ContainsKey($_.Package.Id) })
@@ -590,11 +715,11 @@ function Main {
         $after = @(Get-Device)
         $done = @($script:Found | ForEach-Object { $_.Device.Id })
         $plan = @($plan | Where-Object { $done -notcontains $_.Device.Id }) + @($script:Found)
-        $links = ''; try { $links = Get-LinkTable $catalog } catch { Log "Khong lap duoc danh sach link: $($_.Exception.Message)" 'Yellow' }
+        $links = ''; try { $links = Get-LinkTable $list $result } catch { Log "Khong lap duoc danh sach link: $($_.Exception.Message)" 'Yellow' }
         Write-Report $plan $result $after $bios $cs $serial $apps $links
         $left = @($after | Where-Object { $_.Missing })
         Write-Host ''
-        if ($left.Count) { Log "Con $($left.Count) thiet bi thieu driver:" 'Yellow'; foreach ($d in $left) { Log "  - $($d.Name)  $($d.Id)" 'Yellow' }; Log 'Bao cao co link tai goi Dell moi nhat cua dong may nay, chia theo nhom.' 'Cyan' }
+        if ($left.Count) { Log "Con $($left.Count) thiet bi thieu driver:" 'Yellow'; foreach ($d in $left) { Log "  - $($d.Name)  $($d.Id)" 'Yellow' }; Log 'Chay lai lenh de chon them goi, hoac tai theo link trong bao cao.' 'Cyan' }
         else { Log 'HOAN TAT: khong con thiet bi nao thieu driver.' 'Green' }
         if ($script:NeedReboot) { Log 'Can KHOI DONG LAI may de dung driver moi.' 'Yellow' }
         Log "Bao cao: $Report"
