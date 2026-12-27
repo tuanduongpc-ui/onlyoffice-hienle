@@ -439,12 +439,17 @@ function Get-ExtraPackage([string]$Model) {
     try { $json = Invoke-RestMethod -Uri "https://raw.githubusercontent.com/tuanduongpc-ui/onlyoffice-hienle/main/lib/dell-bosung.json" -TimeoutSec 60 -ErrorAction Stop }
     catch { Log "Khong tai duoc danh sach bo sung: $($_.Exception.Message)" 'Yellow'; return }
     if ($json -is [string]) { $json = $json | ConvertFrom-Json }
+    # May da doi chieu voi trang Dell thi $x.Web ghi goi do danh cho Windows nao (rong = khong ro); chi lay dung cac goi trang Dell dang liet ke
+    $key = "$family $($num[-1])"; $win = 'Windows 10'; if ($Build -ge 22000) { $win = 'Windows 11' }
+    $web = @($json | Where-Object { $_.Web -and $null -ne $_.Web.$key -and ($_.Web.$key -eq '' -or $_.Web.$key -match $win) })
+    if ($web.Count) { $json = $web }
     foreach ($x in $json) {
         if ($x.Path -notmatch '^FOLDER\d+M/\d+/[\w.\-]+\.exe$' -or $x.Type -eq 'BIOS') { continue }
         if (@($x.Models.$family) -notcontains $num[-1]) { continue }
-        $kind = 'Driver'; if ($x.Type -eq 'APAC') { $kind = 'Ung dung' }
+        $kind = 'Driver'; if ($x.Type -eq 'APAC') { $kind = 'Ung dung' } elseif ($x.Type -eq 'FRMW') { $kind = 'Firmware' }
+        $os = $x.Os; if ($web.Count) { $os = $x.Web.$key }
         [pscustomobject]@{ Type = $x.Type; Kind = $kind; Group = (Get-DellGroup $x.Category $x.Name $x.Type); Category = $x.Category; Name = $x.Name; Id = $x.Id; Path = $x.Path; Sha256 = "$($x.Sha256)"
-            Fit = 0; Note = ''; Tick = $false; Version = $x.Version; Date = [datetime]::ParseExact($x.Date, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture); Size = [long]$x.Size; Os = $x.Os
+            Fit = 0; Note = ''; Tick = $false; Version = $x.Version; Date = [datetime]::ParseExact($x.Date, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture); Size = [long]$x.Size; Os = $os; Site = [bool]$web.Count
             Url = "https://dl.dell.com/$($x.Path)"; Info = "https://www.dell.com/support/home/en-us/drivers/driversdetails?driverid=$($x.Id)"; Web = $true }
     }
 }
@@ -463,9 +468,10 @@ function Get-DellList($Catalog, $Plan, $Apps, $Extra) {
         $os = @($(foreach ($o in (Get-Node $c 'SupportedOperatingSystems/OperatingSystem')) { [regex]::Match((Get-Text $o 'Display'), 'Windows \d+').Value }) | Where-Object { $_ } | Sort-Object -Unique) -join ', '
         $info = ''; $n = Get-Node $c 'ImportantInfo'; if ($n.Count) { $info = $n[0].GetAttribute('URL') }
         if ($info -notmatch '^https?://www\.dell\.com/') { $info = '' }
-        [pscustomobject]@{ Type = $type; Kind = $kind; Group = $group; Category = $cat; Name = $name; Id = $c.GetAttribute('releaseID'); Path = $c.GetAttribute('path'); Sha256 = (Get-Sha256 $c); Fit = 0; Note = ''; Tick = $false; Version = $c.GetAttribute('vendorVersion'); Date = $date; Size = [long]('0' + $c.GetAttribute('size')); Os = $os; Url = $url; Info = $info; Web = $false }
+        [pscustomobject]@{ Type = $type; Kind = $kind; Group = $group; Category = $cat; Name = $name; Id = $c.GetAttribute('releaseID'); Path = $c.GetAttribute('path'); Sha256 = (Get-Sha256 $c); Fit = 0; Note = ''; Tick = $false; Version = $c.GetAttribute('vendorVersion'); Date = $date; Size = [long]('0' + $c.GetAttribute('size')); Os = $os; Url = $url; Info = $info; Web = $false; Site = $false }
     })
     $ids = @{}; foreach ($p in $all) { $ids[$p.Id] = 1 }
+    $site = @{}; foreach ($x in $Extra) { if ($x -and $x.Site) { $site[$x.Id] = 1 } }
     $all += @($Extra | Where-Object { $_ -and -not $ids.ContainsKey($_.Id) })
     # Moi ten goi chi giu ban moi nhat; uu tien ban ho tro dung Windows dang dung, de khong hien nham ban chi danh cho Windows khac
     $win = 'Windows 10'; if ($Build -ge 22000) { $win = 'Windows 11' }
@@ -473,8 +479,13 @@ function Get-DellList($Catalog, $Plan, $Apps, $Extra) {
     $keep = @{}; foreach ($x in @($Plan) + @($Apps)) { if ($x) { $keep[$x.Package.Id] = 1 } }
     $seen = @{}
     foreach ($p in $all) { $p.Fit = [int]($p.Os -eq '' -or $p.Os -match $win) }
-    $all | Sort-Object @{ E = { [int]$keep.ContainsKey($_.Id) } }, Fit, Date -Descending |
-        Where-Object { $k = $_.Group + '|' + $_.Name; -not $seen.ContainsKey($k) -and ($seen[$k] = 1) } | Sort-Object Group, Name
+    # Trang Dell co khi liet ke vai goi trung ten cho linh kien khac nhau (vd. 2 loai card mang Realtek): giu ca, tru khi da biet dung goi nao khop
+    $count = @{}; foreach ($p in $all) { if ($site.ContainsKey($p.Id)) { $k = $p.Group + '|' + $p.Name; $count[$k] = 1 + [int]$count[$k] } }
+    $all | Sort-Object @{ E = { [int]$keep.ContainsKey($_.Id) } }, Fit, Date -Descending | Where-Object {
+        $k = $_.Group + '|' + $_.Name
+        if (-not $seen.ContainsKey($k)) { $seen[$k] = $_.Id; $true }
+        else { $keep.ContainsKey($_.Id) -or ($site.ContainsKey($_.Id) -and $count[$k] -gt 1 -and -not $keep.ContainsKey($seen[$k])) }
+    } | Sort-Object Group, Name, @{ E = 'Date'; Descending = $true }
 }
 
 function Set-Advice($List, $Devices, $Plan, $Apps, $Bios) {
@@ -486,20 +497,36 @@ function Set-Advice($List, $Devices, $Plan, $Apps, $Bios) {
         $g = 'Chipset'; $m = '.'
         if ($t -match 'CC_03') { $g = 'Video'; if ($t -match 'VEN_10DE') { $m = 'NVIDIA' } elseif ($t -match 'VEN_1002') { $m = 'AMD|Radeon' } else { $m = 'Intel' } }
         elseif ($t -match 'CC_040|HDAUDIO\\|INTELAUDIO\\|SNDW\\|SOUNDWIRE\\') { $g = 'Audio' }
-        elseif ($t -match 'CC_02|Class_E0') { $g = 'Network, Ethernet & Wireless' }
+        elseif ($t -match 'CC_02|Class_E0') {
+            $g = 'Network, Ethernet & Wireless'
+            $v = switch -Regex ($t) { 'VEN_8086|VID_8087' { 'Intel'; break } 'VEN_10EC|VID_0BDA' { 'Realtek'; break } 'VEN_168C|VEN_17CB|VID_0CF3' { '(Qualcomm|Killer)'; break } 'VEN_14C3|VID_0E8D' { 'MediaTek'; break } default { '' } }
+            $w = '(Wi-?Fi|WLAN)'; if ($t -match 'CC_0200') { $w = 'Ethernet' } elseif ($t -match 'Class_E0') { $w = 'Bluetooth' }
+            $m = "(?=.*$v)(?=.*$w)"
+        }
         elseif ($t -match 'VID_0A5C&PID_58') { $g = $NhomKhac; $m = 'ControlVault' }       # Broadcom USH: van tay, the thong minh
         elseif ($t -match 'CC_010[46]') { $g = $NhomKhac; $m = 'Rapid Storage' }
+        elseif ($t -match 'ACPI\\\*?(VEN_)?SMO88') { $m = 'Free Fall' }
+        elseif ($t -match 'VEN_10EC') { $m = 'Realtek.*Card Reader' }
+        elseif ($t -match 'VEN_17A0') { $m = 'Genesys' }
+        elseif ($t -match 'VEN_8086') { $m = 'Intel' }
         elseif ($d.Id -like 'USB\*') { $g = $NhomKhac; $m = 'Fingerprint' }
+        if ($g -ne $NhomKhac -and -not @($List | Where-Object { $_.Group -eq $g -and $_.Type -eq 'DRVR' -and $_.Name -match $m }).Count) { $m = '.' }     # khong goi nao dung hang: goi y ca nhom
         if ($hint[$g]) { $hint[$g] += "|$m" } else { $hint[$g] = $m }
     }
-    foreach ($p in $List) {
-        $x = @($Plan | Where-Object { $_.Package.Name -eq $p.Name }); $a = @($Apps | Where-Object { $_.Package.Name -eq $p.Name })
+    $inList = @{}; foreach ($p in $List) { $inList[$p.Id] = 1 }
+    $done = @{}      # goi y: moi ten chi tich ban moi nhat; card man hinh moi hang chi tich mot goi
+    foreach ($p in @($List | Sort-Object Fit, Date -Descending)) {
+        $x = @($Plan | Where-Object { $_.Package.Id -eq $p.Id -or ($_.Package.Name -eq $p.Name -and -not $inList.ContainsKey($_.Package.Id)) })
+        $a = @($Apps | Where-Object { $_.Package.Id -eq $p.Id -or ($_.Package.Name -eq $p.Name -and -not $inList.ContainsKey($_.Package.Id)) })
+        $one = $p.Group + '|' + $p.Name; if ($p.Group -eq 'Video') { $one = 'Video|' + [regex]::Match($p.Name, 'NVIDIA|AMD|Intel').Value }
         $lack = @($x | Where-Object { $_.Need -and $_.Device.Missing }); $old = @($x | Where-Object { $_.Need -and -not $_.Device.Missing })
         if ($p.Path -notmatch '\.exe$' -or (-not $p.Web -and $p.Sha256 -notmatch '^[0-9A-Fa-f]{64}$')) { $p.Note = 'Chi tai thu cong' }
         elseif ($p.Type -eq 'BIOS') { if ($Bios) { $p.Note = "Co ban moi, dang dung $($Bios.Have)" } else { $p.Note = 'Khong thay ban moi hon' } }
         elseif (-not $p.Fit) { $p.Note = 'Khong ghi ho tro Windows nay' }
         elseif ($lack.Count) { $p.Note = 'THIEU DRIVER'; $p.Tick = $true }
-        elseif ($p.Type -eq 'DRVR' -and $hint[$p.Group] -and $p.Name -match $hint[$p.Group] -and ($p.Name -notmatch 'Firmware' -or $p.Name -match 'ControlVault') -and -not (Get-Marked $p.Id)) { $p.Note = 'NEN CAI, may con thieu driver nhom nay'; $p.Tick = $true }
+        elseif ($p.Type -eq 'DRVR' -and $hint[$p.Group] -and $p.Name -match $hint[$p.Group] -and ($p.Name -notmatch 'Firmware' -or $p.Name -match 'ControlVault') -and -not (Get-Marked $p.Id)) {
+            if ($done.ContainsKey($one)) { $p.Note = 'Thu goi nay neu goi NEN CAI cung loai khong nhan' } else { $done[$one] = 1; $p.Note = 'NEN CAI, may con thieu driver nhom nay'; $p.Tick = $true }
+        }
         elseif ($a.Count) { if ($a[0].Installed) { $p.Note = 'Da co' } else { $p.Note = 'Chua cai'; $p.Tick = $true } }
         elseif ($old.Count) { $p.Note = "Co ban moi, dang dung $($old[0].Device.Version)" }
         elseif ($x.Count) { $p.Note = 'Da moi nhat' }
@@ -700,9 +727,9 @@ function Main {
         $todo = @((@($pick | ForEach-Object { $_.Package }) + $addApps) | Where-Object { -not $seen.ContainsKey($_.Id) -and ($seen[$_.Id] = 1) } |
             Sort-Object @{ E = { Get-Priority $_ } }, Name)
         $result = @{}
-        foreach ($p in @($todo | Where-Object { $_.Type -eq 'BIOS' -or $_.Name -match 'ControlVault' })) {
-            # ControlVault nap ca firmware, mat dien giua chung co the hong dau doc van tay
-            if ($p.Type -eq 'BIOS') { $why = Confirm-Bios $p } else { $why = ''; try { Add-Type -AssemblyName System.Windows.Forms; if ("$([Windows.Forms.SystemInformation]::PowerStatus.PowerLineStatus)" -eq 'Offline') { $why = 'Chua cam sac, khong nap firmware ControlVault' } } catch {} }
+        foreach ($p in @($todo | Where-Object { $_.Type -match '^(BIOS|FRMW)$' -or $_.Name -match 'ControlVault' })) {
+            # Goi nap firmware (ke ca ControlVault): mat dien giua chung co the hong linh kien
+            if ($p.Type -eq 'BIOS') { $why = Confirm-Bios $p } else { $why = ''; try { Add-Type -AssemblyName System.Windows.Forms; if ("$([Windows.Forms.SystemInformation]::PowerStatus.PowerLineStatus)" -eq 'Offline') { $why = 'Chua cam sac, khong nap firmware' } } catch {} }
             if ($why) { Log "$($p.Name): $why" 'Yellow'; $result[$p.Id] = $why; $todo = @($todo | Where-Object { $_.Id -ne $p.Id }) }
         }
         if ($todo.Count) {
