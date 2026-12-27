@@ -43,6 +43,11 @@ $LogFile = Join-Path $Desktop "Driver-NhatKy-$Stamp.txt"
 $Report  = Join-Path $Desktop "Driver-BaoCao-$Stamp.html"
 $Work    = Join-Path $env:SystemRoot ('Temp\drv_' + [guid]::NewGuid().ToString('N'))
 $script:NeedReboot = $false
+# Driver touchpad khop ma SMBus cua chipset Intel/AMD (PCI\VEN_xxxx&DEV_xxxx&CC_0C05) cu the hon driver chipset,
+# nen Windows hay cai nham, vi du SMBus Intel thanh "ThinkPad UltraNav driver".
+$HangTouchpad = 'Synaptics|\bAlps|AlpsAlpine|\bELAN\b|Elantech|UltraNav|Broadcom'
+$MaChipset    = '^PCI\\VEN_(8086|1022|1002)&'
+$script:ChanTouchpad = $true   # tat khi may dung la laptop co touchpad cua cac hang nay
 $script:Source     = @{}   # PNPDeviceID -> nguon da cai
 $script:Html       = @{}   # trang tra cuu da tai san
 $script:Dialog     = @{}   # trang lien ket tai da lay san
@@ -111,6 +116,7 @@ function Test-InfMatch([string]$Path, $Ids) {
         'ARM64' { if ($txt -notmatch 'NTarm64') { return $false } }
         default { if ($txt -match 'NTamd64|NTarm' -and $txt -notmatch 'NTx86') { return $false } }
     }
+    if ($script:ChanTouchpad -and @($Ids).Count -and @($Ids)[0] -match $MaChipset -and $txt -match $HangTouchpad) { return $false }
     foreach ($id in $Ids) {
         if ($txt -match ('(?i)(?<![\w\\*])' + [regex]::Escape($id) + '(?![\w&])')) { return $true }
     }
@@ -170,6 +176,7 @@ function Invoke-WindowsUpdateDriver {
         foreach ($u in $found) {
             if ("$($u.DriverClass) $($u.Title)" -match 'Firmware|BIOS') { Log "  Bo qua firmware/BIOS: $($u.Title)"; continue }
             if (-not $want.ContainsKey("$($u.DriverHardwareID)".ToUpperInvariant())) { continue }
+            if ($script:ChanTouchpad -and "$($u.DriverHardwareID)" -match $MaChipset -and "$($u.Title) $($u.DriverProvider) $($u.DriverModel)" -match $HangTouchpad) { Log "  Bo qua driver touchpad nhan nham SMBus: $($u.Title)"; continue }
             if (-not $u.EulaAccepted) { $u.AcceptEula() }
             [void]$list.Add($u)
             Log "  + $($u.Title)"
@@ -311,6 +318,12 @@ function Start-DownloadAhead($Candidates) {
 }
 
 function Search-Catalog([string]$Id) {
+    $list = @(Get-CatalogResult $Id)
+    if ($script:ChanTouchpad -and $Id -match $MaChipset) { $list = @($list | Where-Object { $_.Title -notmatch $HangTouchpad }) }
+    return $list
+}
+
+function Get-CatalogResult([string]$Id) {
     $url = Get-SearchUrl $Id
     if ($script:Html.ContainsKey($url)) { return @(ConvertFrom-CatalogHtml $script:Html[$url]) }
     for ($try = 1; $try -le 3; $try++) {
@@ -388,6 +401,109 @@ function Install-FromCatalog($Dev) {
         }
     }
     Log '     => Chua co driver khop tren Catalog' 'Yellow'
+}
+
+# ---------- SMBus chipset bi nhan nham thanh touchpad ----------
+function Test-RealTouchpad {
+    # Laptop co touchpad / TrackPoint Synaptics, Alps, ELAN that thi driver SMBus cua hang do la dung
+    if ([int](Get-CimInstance Win32_ComputerSystem).PCSystemType -ne 2 -and -not @(Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue).Count) { return $false }
+    foreach ($d in @(Get-CimInstance Win32_PnPEntity -ErrorAction Stop)) {
+        if ($d.PNPClass -ne 'Mouse' -and $d.PNPClass -ne 'HIDClass') { continue }
+        if ($d.PNPDeviceID -match '^ACPI\\(VEN_)?(SYN|ALP|ETD|ELAN|LEN)') { return $true }
+    }
+    return $false
+}
+
+function Get-WrongSmbus {
+    if (-not $script:ChanTouchpad) { return }
+    foreach ($d in @(Get-CimInstance Win32_PnPEntity -ErrorAction Stop)) {
+        if ($d.PNPDeviceID -notmatch $MaChipset -or (@($d.HardwareID) -join ' ') -notmatch '&CC_0C05') { continue }
+        $info = @(Get-PnpDeviceProperty -InstanceId $d.PNPDeviceID -KeyName 'DEVPKEY_Device_DriverProvider', 'DEVPKEY_Device_DriverDesc' -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Data)" }) -join ' '
+        if ("$info $($d.Name)" -notmatch $HangTouchpad) { continue }
+        [pscustomobject]@{ Name = $d.Name; Id = $d.PNPDeviceID; Code = [int]$d.ConfigManagerErrorCode; Ids = @(Get-UsableId (@($d.HardwareID) + @($d.CompatibleID))) }
+    }
+}
+
+function Find-ChipsetInf($Dev) {
+    # Tim INF chipset dung hang truoc khi go driver sai, de khong bo may o trang thai thieu driver
+    $local = $null
+    if ($env:SELF) { $local = Join-Path (Split-Path -Parent $env:SELF) 'Drivers' }
+    if ($local -and (Test-Path -LiteralPath $local)) {
+        foreach ($inf in @(Get-ChildItem -LiteralPath $local -Recurse -Filter *.inf)) { if (Test-InfMatch $inf.FullName $Dev.Ids) { return $inf.FullName } }
+    }
+    $seen = @{}
+    $items = @(foreach ($id in @(Get-SearchId $Dev)) { foreach ($c in @(Search-Catalog $id)) { if (-not $seen.ContainsKey($c.Guid)) { $seen[$c.Guid] = 1; $c } } })
+    # Goi ghi ro SMBus trong ten thu truoc
+    $pick = @(Select-Candidate @($items | Where-Object { $_.Title -match 'SMBus' })) + @(Select-Candidate @($items | Where-Object { $_.Title -notmatch 'SMBus' }))
+    foreach ($c in @($pick | Select-Object -First $MaxTai)) {
+        Log "     Thu $($c.Title) - $($c.Date.ToString('dd/MM/yyyy'))"
+        try {
+            foreach ($f in @(Get-CatalogFile $c.Guid)) {
+                $dir = Get-CatalogPackage $f
+                if (-not $dir) { continue }
+                foreach ($inf in @(Get-ChildItem -LiteralPath $dir -Recurse -Filter *.inf)) { if (Test-InfMatch $inf.FullName $Dev.Ids) { return $inf.FullName } }
+            }
+        } catch { Log "     Loi: $($_.Exception.Message)" 'Yellow' }
+    }
+    return $null
+}
+
+function Test-ChipsetSmbus {
+    foreach ($d in @(Get-CimInstance Win32_PnPEntity -ErrorAction Stop)) { if ($d.PNPDeviceID -match $MaChipset -and (@($d.HardwareID) -join ' ') -match '&CC_0C05') { return $true } }
+    return $false
+}
+
+function Start-HideWrongUpdate {
+    # An goi touchpad tren Windows Update, neu khong Windows se tu cai lai. Chay ngam vi tim kiem mat vai phut.
+    Start-Job -ArgumentList $MaChipset, $HangTouchpad -ScriptBlock {
+        param($Id, $Brand)
+        try {
+            $searcher = (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher()
+            $searcher.ServerSelection = 2
+            for ($i = 0; $i -lt 3; $i++) {
+                $n = 0
+                foreach ($u in $searcher.Search("IsInstalled=0 and Type='Driver' and IsHidden=0").Updates) {
+                    if ("$($u.DriverHardwareID)" -match $Id -and "$($u.Title) $($u.DriverProvider) $($u.DriverModel)" -match $Brand) { $u.IsHidden = $true; $n++; "Da an: $($u.Title)" }
+                }
+                if ($n -eq 0) { break }   # an goi nay thi goi cu hon co the hien ra, nen tim lai
+            }
+        } catch { "Khong an duoc: $($_.Exception.Message.Trim())" }
+    }
+}
+
+function Complete-HideWrongUpdate($Job) {
+    if (-not $Job) { return }
+    Log 'An driver touchpad nham tren Windows Update (cho toi da 5 phut)...' 'Cyan'
+    [void](Wait-Job $Job -Timeout 300)
+    $out = @(Receive-Job $Job -ErrorAction SilentlyContinue)
+    if ($Job.State -eq 'Running') { Log '  Chua xong, lan sau chay lai file de an tiep.' 'Yellow' }
+    elseif ($out.Count -eq 0) { Log '  Khong co goi nao can an.' }
+    foreach ($x in $out) { Log "  $x" }
+    Remove-Job $Job -Force -ErrorAction SilentlyContinue
+}
+
+function Repair-Smbus($Devices) {
+    foreach ($d in $Devices) {
+        Log "  [$($d.Name)]  $($d.Id)" 'White'
+        $inf = Find-ChipsetInf $d
+        if (-not $inf) { Log '     Khong tim thay driver chipset dung, giu nguyen.' 'Yellow'; continue }
+        [void](Install-Inf $inf)
+        # Go moi goi touchpad khop SMBus nay khoi kho driver
+        $devId = [regex]::Match($d.Id, '^PCI\\VEN_\w{4}&DEV_\w{4}').Value
+        foreach ($o in @(Get-ChildItem -Path (Join-Path $env:SystemRoot 'INF') -Filter 'oem*.inf' -ErrorAction SilentlyContinue)) {
+            $txt = Get-InfText $o.FullName
+            if ($txt -notmatch $HangTouchpad -or $txt -notmatch [regex]::Escape($devId)) { continue }
+            Log "     Go driver nham $($o.Name)"
+            $out = (& pnputil.exe /delete-driver $o.Name /uninstall /force | Out-String).Trim()
+            if ($LASTEXITCODE -eq 3010) { $script:NeedReboot = $true }
+            try { Add-Content -LiteralPath $LogFile -Value $out -Encoding UTF8 } catch {}
+        }
+        & pnputil.exe /scan-devices | Out-Null
+        [void](Install-Inf $inf)
+        Start-Sleep -Seconds 2
+        if (@(Get-WrongSmbus | Where-Object { $_.Id -eq $d.Id }).Count) { Log '     => Van bi nham. Khoi dong lai may roi chay lai file.' 'Yellow'; $script:NeedReboot = $true }
+        else { $script:Source[$d.Id] = 'Da thay driver touchpad bang driver chipset'; Log '     => DA SUA, dang dung driver chipset' 'Green' }
+    }
 }
 
 # ---------- Lua chon 3: Wi-Fi va Bluetooth ----------
@@ -707,6 +823,10 @@ function Main {
     Log "Phat hien $($before.Count) thiet bi thieu hoac loi driver:" 'White'
     foreach ($d in $before) { Log "  - $($d.Name) (ma $($d.Code))  $($d.Id)" }
 
+    $script:ChanTouchpad = -not (Test-RealTouchpad)
+    $wrong = @(Get-WrongSmbus)
+    foreach ($d in $wrong) { Log "  - NHAN NHAM: SMBus cua chipset dang dung driver touchpad '$($d.Name)'" 'Yellow' }
+
     Write-Host ''
     Write-Host '  1 = Chi cai driver con thieu (tu chon sau 15 giay)'
     Write-Host '  2 = Cai driver con thieu + cap nhat cac driver dang co (Microsoft Update Catalog)'
@@ -714,7 +834,7 @@ function Main {
     & choice.exe /C 123 /N /T 15 /D 1 /M '  Chon 1, 2 hoac 3: '
     $mode = $LASTEXITCODE
     $all = ($mode -eq 2)
-    if ($before.Count -eq 0 -and $mode -ne 2 -and $mode -ne 3) { Log 'May da du driver, khong can cai them.' 'Green'; return }
+    if ($before.Count -eq 0 -and $wrong.Count -eq 0 -and $mode -ne 2 -and $mode -ne 3) { Log 'May da du driver, khong can cai them.' 'Green'; return }
 
     [void](New-Item -ItemType Directory -Path $Work -Force)
     try {
@@ -730,14 +850,20 @@ function Main {
             Install-Round { param($todo) foreach ($d in $todo) { Log "  [$($d.Name)]" 'White'; [void](Install-FromFolder $d $local 'Thu muc Drivers') } }
         } else { Log '[1/4] Khong co thu muc Drivers, bo qua.' 'Cyan' }
 
-        $updated = ''
+        $updated = ''; $hide = $null
         $need = @(Get-MissingDevice).Count
-        if ($need -eq 0 -and -not $all) {
+        if ($need -eq 0 -and $wrong.Count -eq 0 -and -not $all) {
             Log 'Da du driver, khong can len mang.' 'Green'
         } elseif (-not (Test-Internet) -and ($need -eq $before.Count -or -not (Wait-Internet))) {
             Log 'KHONG CO INTERNET (hoac trang Catalog bi chan).' 'Red'
             Log 'Cam dien thoai bat chia se mang qua USB, hoac chep driver mang da giai nen vao thu muc "Drivers" canh file TuDongCapNhatDriver.bat, roi chay lai.' 'Yellow'
         } else {
+            if ($script:ChanTouchpad -and ($need -or $wrong.Count) -and (Test-ChipsetSmbus)) { $hide = Start-HideWrongUpdate }
+            if ($wrong.Count) {
+                Log 'Sua SMBus bi nhan nham thanh touchpad' 'Cyan'
+                Repair-Smbus $wrong
+                $need = @(Get-MissingDevice).Count
+            }
             Log '[2/4] Microsoft Update Catalog' 'Cyan'
             if ($need) { Install-Round $CatalogRound }
             if (@(Get-MissingDevice).Count) {
@@ -751,10 +877,11 @@ function Main {
             }
         }
 
+        Complete-HideWrongUpdate $hide
         $after = @(Get-MissingDevice)
         Log '[4/4] Nguon chinh hang cho phan con thieu' 'Cyan'
         if ($after.Count) { Install-OfficialTool $after $oem } else { Log '  Khong con thiet bi nao thieu.' }
-        Write-Report $before $after $cs $bios $oem $updated
+        Write-Report @($before + @($wrong | Where-Object { $script:Source.ContainsKey($_.Id) -and @($before | ForEach-Object { $_.Id }) -notcontains $_.Id })) $after $cs $bios $oem $updated
 
         Write-Host ''
         if ($after.Count) { Log "Con $($after.Count) thiet bi chua co driver, xem lien ket chinh hang trong bao cao." 'Yellow' }
