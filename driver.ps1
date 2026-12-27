@@ -92,9 +92,14 @@ function Get-SearchId($Dev) {
 }
 
 # ---------- INF ----------
-function Test-InfMatch([string]$Path, $Ids) {
+function Get-InfText([string]$Path) {
     $txt = [IO.File]::ReadAllText($Path)
     if ($txt.IndexOf([char]0) -ge 0) { $txt = [Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes($Path)) }
+    return $txt
+}
+
+function Test-InfMatch([string]$Path, $Ids) {
+    $txt = Get-InfText $Path
     switch ($env:PROCESSOR_ARCHITECTURE) {
         'AMD64' { if ($txt -notmatch 'NTamd64') { return $false } }
         'ARM64' { if ($txt -notmatch 'NTarm64') { return $false } }
@@ -297,6 +302,138 @@ function Install-FromCatalog($Dev) {
     Log '     => Chua co driver khop tren Catalog' 'Yellow'
 }
 
+# ---------- Lua chon 3: Wi-Fi va Bluetooth ----------
+function Get-WirelessDevice {
+    $wifiIds = @{}
+    try {
+        # 1 = WirelessLan, 9 = Native 802.11
+        foreach ($a in @(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object { 1, 9 -contains [int]$_.NdisPhysicalMedium })) { $wifiIds["$($a.PnPDeviceID)"] = 1 }
+    } catch {}
+    foreach ($d in @(Get-CimInstance Win32_PnPEntity -ErrorAction Stop)) {
+        if ($d.PNPDeviceID -match '^(BTH|SWD\\|SW\\|ROOT\\|\{)') { continue }   # thiet bi ao, tai nghe / chuot da ghep noi
+        if ([int]$d.ConfigManagerErrorCode -eq 45) { continue }
+        $raw = (@($d.HardwareID) + @($d.CompatibleID)) -join ' '
+        $kind = ''
+        if ($d.PNPClass -eq 'Bluetooth' -or $raw -match 'USB\\Class_E0&SubClass_01&Prot_01') { $kind = 'Bluetooth' }
+        elseif ($wifiIds.ContainsKey("$($d.PNPDeviceID)") -or $raw -match 'CC_0280' -or
+                ($d.PNPClass -eq 'Net' -and $d.Name -match 'Wi-?Fi|Wireless|WLAN|802\.11')) { $kind = 'Wi-Fi' }
+        if (-not $kind) { continue }
+        $ids = @(Get-UsableId (@($d.HardwareID) + @($d.CompatibleID)) | Where-Object { $_ -match 'VEN_|VID_' })
+        if ($ids.Count -eq 0) { continue }
+        $name = $d.Name; if (-not $name) { $name = "Thiet bi $kind" }
+        [pscustomobject]@{ Name = $name; Id = $d.PNPDeviceID; Code = [int]$d.ConfigManagerErrorCode; Ids = $ids; Kind = $kind }
+    }
+}
+
+function Get-DriverInfo([string]$DeviceId) {
+    $ver = ''; $date = [datetime]::MinValue
+    foreach ($x in @(Get-PnpDeviceProperty -InstanceId $DeviceId -KeyName 'DEVPKEY_Device_DriverVersion', 'DEVPKEY_Device_DriverDate' -ErrorAction SilentlyContinue)) {
+        if (-not $x.Data) { continue }
+        if ($x.KeyName -like '*Version') { $ver = "$($x.Data)" } else { $date = ([datetime]$x.Data).Date }
+    }
+    $text = 'chua co driver'
+    if ($ver) { $text = "$ver ($($date.ToString('dd/MM/yyyy')))" }
+    [pscustomobject]@{ Version = $ver; Date = $date; Text = $text }
+}
+
+function Test-Newer([datetime]$Date, [string]$Version, $Current) {
+    # Giong cach Windows so sanh: ngay driver truoc, so phien ban sau
+    if (-not $Current.Version) { return $true }
+    if ($Version -eq $Current.Version) { return $false }
+    if ($Date -ne $Current.Date) { return ($Date -gt $Current.Date) }
+    try { return ([version]$Version -gt [version]$Current.Version) } catch { return $false }
+}
+
+function Get-InfVersion([string]$Path) {
+    $m = [regex]::Match((Get-InfText $Path), '(?im)^\s*DriverVer\s*=\s*(\d{1,2})[/-](\d{1,2})[/-](\d{4})\s*(?:,\s*([\d.]+))?')
+    if (-not $m.Success) { return $null }
+    try { $d = New-Object datetime ([int]$m.Groups[3].Value), ([int]$m.Groups[1].Value), ([int]$m.Groups[2].Value) } catch { return $null }
+    [pscustomobject]@{ Date = $d; Version = $m.Groups[4].Value }
+}
+
+function Wait-Internet {
+    # Cai driver Wi-Fi lam mang ngat vai giay
+    for ($i = 0; $i -lt 12; $i++) { if (Test-Internet) { return $true }; Start-Sleep -Seconds 5 }
+    return $false
+}
+
+function Update-WirelessDevice($Dev) {
+    # Tra ve chuoi ket qua de ghi bao cao
+    $cur = Get-DriverInfo $Dev.Id
+    Log "  [$($Dev.Kind)] $($Dev.Name)" 'White'
+    Log "     Dang dung: $($cur.Text)"
+    if (-not (Wait-Internet)) { Log '     Mat mang, chua kiem tra duoc.' 'Yellow'; return 'Mat mang, chua kiem tra duoc' }
+
+    $seen = @{}
+    $items = @(foreach ($id in @(Get-SearchId $Dev)) {
+        foreach ($c in @(Search-Catalog $id)) { if ($c.Main -and -not $seen.ContainsKey($c.Guid)) { $seen[$c.Guid] = 1; $c } }
+    })
+    if ($items.Count -eq 0) { Log '     Catalog khong co driver phu hop.' 'Yellow'; return 'Catalog khong co driver phu hop' }
+    $new = @($items | Where-Object { Test-Newer $_.Date $_.Version $cur })
+    Log "     Catalog: $($items.Count) goi phu hop, $($new.Count) goi moi hon"
+
+    $failed = $false
+    foreach ($c in @(Select-Candidate $new)) {
+        Log "     Tai $($c.Title) - $($c.Date.ToString('dd/MM/yyyy'))"
+        try {
+            foreach ($f in @(Get-CatalogFile $c.Guid)) {
+                $dir = Get-CatalogPackage $f
+                if (-not $dir) { continue }
+                $rebootBefore = $script:NeedReboot; $script:NeedReboot = $false; $tried = $false
+                foreach ($inf in @(Get-ChildItem -LiteralPath $dir -Recurse -Filter *.inf)) {
+                    if (-not (Test-InfMatch $inf.FullName $Dev.Ids)) { continue }
+                    $v = Get-InfVersion $inf.FullName
+                    if (-not $v -or -not (Test-Newer $v.Date $v.Version $cur)) { continue }
+                    Log "     Cai $($inf.Name) $($v.Version)"
+                    $tried = $true
+                    if (-not (Install-Inf $inf.FullName)) { $failed = $true }
+                }
+                $wantReboot = $script:NeedReboot
+                $script:NeedReboot = ($rebootBefore -or $wantReboot)
+                if (-not $tried) { continue }
+                Start-Sleep -Seconds 5
+                $now = Get-DriverInfo $Dev.Id
+                if ($now.Version -and $now.Version -ne $cur.Version) {
+                    Log "     => DA CAP NHAT: $($now.Text)" 'Green'
+                    $err = @(Get-MissingDevice | Where-Object { $_.Id -eq $Dev.Id })
+                    if ($err.Count) {
+                        Log "     CANH BAO: thiet bi bao loi ma $($err[0].Code). Khoi dong lai may; neu van loi, vao Device Manager > Properties > Driver > Roll Back Driver." 'Yellow'
+                        return "Da cap nhat nhung bao loi ma $($err[0].Code)"
+                    }
+                    return 'Da cap nhat'
+                }
+                if ($wantReboot) { Log '     => Da cai, can khoi dong lai de dung ban moi' 'Green'; return 'Da cai, can khoi dong lai' }
+            }
+        } catch { $failed = $true; Log "     Loi: $($_.Exception.Message)" 'Yellow' }
+    }
+    if ($failed) { Log '     => Chua cap nhat duoc, xem nhat ky.' 'Yellow'; return 'Chua cap nhat duoc' }
+    if ($new.Count) { Log '     => Windows giu ban dang dung vi khong co ban moi hon hop voi thiet bi.' 'Green'; return 'Khong co ban moi hon hop voi thiet bi' }
+    Log '     => Dang la ban moi nhat.' 'Green'
+    return 'Dang la ban moi nhat'
+}
+
+function Invoke-WirelessUpdate($Cs, $Bios) {
+    # Bluetooth truoc, Wi-Fi sau vi cai Wi-Fi se ngat mang
+    $devs = @(Get-WirelessDevice | Sort-Object Kind)
+    if ($devs.Count -eq 0) { Log 'Khong tim thay thiet bi Wi-Fi hay Bluetooth nao.' 'Yellow'; return }
+    if (-not (Test-Internet)) { Log 'KHONG CO INTERNET (hoac trang Catalog bi chan). Hay ket noi mang roi chay lai.' 'Red'; return }
+    New-RestorePoint
+    Log 'Cap nhat Wi-Fi va Bluetooth tu Microsoft Update Catalog' 'Cyan'
+    $e = { param($x) [Net.WebUtility]::HtmlEncode("$x") }
+    $rows = ''
+    foreach ($d in $devs) {
+        $old = (Get-DriverInfo $d.Id).Text
+        $res = Update-WirelessDevice $d
+        $cls = 'ok'; if ($res -match 'loi|Chua|chua|khong co driver') { $cls = 'bad' }
+        $rows += "<tr><td>$(& $e $d.Name)<br><small>$(& $e $d.Id)</small></td><td class='$cls'>$(& $e $res)</td><td>Truoc: $(& $e $old)<br>Sau: $(& $e (Get-DriverInfo $d.Id).Text)</td></tr>`n"
+    }
+    Save-Report $rows 'Phien ban' $Cs $Bios
+    Write-Host ''
+    if ($script:NeedReboot) { Log 'Can KHOI DONG LAI may de dung driver moi.' 'Yellow' }
+    Log "Bao cao: $Report"
+    Start-Process $Report
+}
+
 # ---------- Nguon chinh hang ----------
 function Get-OemInfo([string]$Maker) {
     $t = @(
@@ -366,6 +503,11 @@ function Write-Report($Before, $After, $Cs, $Bios, $Oem) {
         $rows += "<tr><td>$(& $e $d.Name)<br><small>$(& $e $d.Id)</small></td>$st</tr>`n"
     }
     if (-not $rows) { $rows = "<tr><td colspan='3'>Khong phat hien thiet bi nao thieu driver.</td></tr>" }
+    Save-Report $rows 'Nguon' $Cs $Bios
+}
+
+function Save-Report([string]$Rows, [string]$LastHead, $Cs, $Bios) {
+    $e = { param($x) [Net.WebUtility]::HtmlEncode("$x") }
     $html = @"
 <!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><title>Bao cao driver</title><style>
 body{font:16px/1.5 'Segoe UI',sans-serif;max-width:960px;margin:32px auto;padding:0 16px;color:#222}
@@ -373,7 +515,7 @@ table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ddd;pad
 small{color:#666;word-break:break-all}.ok{color:#13773a}.bad{color:#b3261e}</style></head><body>
 <h1>Bao cao driver</h1><p>May tinh Tuan Duong - $(Get-Date -Format 'dd/MM/yyyy HH:mm')</p>
 <p>May: $(& $e "$($Cs.Manufacturer) $($Cs.Model)")<br>So se-ri: $(& $e $Bios.SerialNumber)<br>Windows build: $Build</p>
-<table><tr><th>Thiet bi</th><th>Ket qua</th><th>Nguon</th></tr>
+<table><tr><th>Thiet bi</th><th>Ket qua</th><th>$LastHead</th></tr>
 $rows</table></body></html>
 "@
     [IO.File]::WriteAllText($Report, $html, [Text.Encoding]::UTF8)
@@ -381,6 +523,13 @@ $rows</table></body></html>
 
 function Test-Internet {
     try { [void](Invoke-WebRequest -Uri "$Catalog/Home.aspx" -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop); return $true } catch { return $false }
+}
+
+function New-RestorePoint {
+    if (-not $TaoDiemKhoiPhuc) { return }
+    Log 'Tao diem khoi phuc he thong...'
+    try { Checkpoint-Computer -Description 'Truoc khi cai driver' -RestorePointType DEVICE_DRIVER_INSTALL -ErrorAction Stop -WarningAction Stop; Log '  Xong.' }
+    catch { Log "  Khong tao duoc, van tiep tuc: $($_.Exception.Message)" 'Yellow' }
 }
 
 # ================= CHAY =================
@@ -399,17 +548,17 @@ function Main {
     Write-Host ''
     Write-Host '  1 = Chi cai driver con thieu (tu chon sau 15 giay)'
     Write-Host '  2 = Cai driver con thieu + cap nhat moi driver Windows Update de xuat'
-    & choice.exe /C 12 /N /T 15 /D 1 /M '  Chon 1 hoac 2: '
-    $all = ($LASTEXITCODE -eq 2)
-    if ($before.Count -eq 0 -and -not $all) { Log 'May da du driver, khong can cai them.' 'Green'; return }
+    Write-Host '  3 = Cap nhat driver Wi-Fi va Bluetooth moi nhat tu Microsoft Update Catalog'
+    & choice.exe /C 123 /N /T 15 /D 1 /M '  Chon 1, 2 hoac 3: '
+    $mode = $LASTEXITCODE
+    $all = ($mode -eq 2)
+    if ($before.Count -eq 0 -and $mode -ne 2 -and $mode -ne 3) { Log 'May da du driver, khong can cai them.' 'Green'; return }
 
     [void](New-Item -ItemType Directory -Path $Work -Force)
     try {
-        if ($TaoDiemKhoiPhuc) {
-            Log 'Tao diem khoi phuc he thong...'
-            try { Checkpoint-Computer -Description 'Truoc khi cai driver' -RestorePointType DEVICE_DRIVER_INSTALL -ErrorAction Stop -WarningAction Stop; Log '  Xong.' }
-            catch { Log "  Khong tao duoc, van tiep tuc: $($_.Exception.Message)" 'Yellow' }
-        }
+        if ($mode -eq 3) { Invoke-WirelessUpdate $cs $bios; return }
+
+        New-RestorePoint
 
         # Ban chay bang lenh irm khong co file .bat nen khong co thu muc di kem
         $local = $null

@@ -34,7 +34,7 @@ Tự tải và cài ONLYOFFICE bản mới nhất (nếu máy chưa có), cài b
 irm https://tuanduongpc.com/i/driver | iex
 ```
 
-Quét thiết bị thiếu driver, cài từ Windows Update rồi Microsoft Update Catalog (tra theo Hardware ID, kiểm tra mã băm). Phần còn thiếu có liên kết hãng trong báo cáo trên Desktop.
+Quét thiết bị thiếu driver, cài từ Windows Update rồi Microsoft Update Catalog (tra theo Hardware ID, kiểm tra mã băm). Phần còn thiếu có liên kết hãng trong báo cáo trên Desktop. Bấm phím **3** ở menu để cập nhật driver Wi-Fi và Bluetooth mới nhất từ Catalog.
 
 Máy chưa có mạng: chép [TuDongCapNhatDriver.bat](TuDongCapNhatDriver.bat) và thư mục `Drivers` (driver đã giải nén) vào USB, đặt cạnh nhau rồi chạy file `.bat`.
 
