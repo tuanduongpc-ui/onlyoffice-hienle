@@ -28,6 +28,16 @@ irm https://raw.githubusercontent.com/tuanduongpc-ui/onlyoffice-hienle/main/offi
 
 Tự tải và cài ONLYOFFICE bản mới nhất (nếu máy chưa có), cài bộ HienLe, chuyển giao diện sang **tiếng Việt**, rồi tạo 3 lối tắt **Word**, **Excel**, **Power Point** ra Desktop (mở văn bản, bảng tính, trình chiếu mới bằng ONLYOFFICE).
 
+## Tự động cài driver còn thiếu (Windows 10 / 11)
+
+```powershell
+irm https://tuanduongpc.com/i/driver | iex
+```
+
+Quét thiết bị thiếu driver, cài từ Windows Update rồi Microsoft Update Catalog (tra theo Hardware ID, kiểm tra mã băm). Phần còn thiếu có liên kết hãng trong báo cáo trên Desktop.
+
+Máy chưa có mạng: chép [TuDongCapNhatDriver.bat](TuDongCapNhatDriver.bat) và thư mục `Drivers` (driver đã giải nén) vào USB, đặt cạnh nhau rồi chạy file `.bat`.
+
 ## Tải về
 
 **[⬇ Tải OnlyOffice-HienLe.zip (bản mới nhất)](https://github.com/tuanduongpc-ui/onlyoffice-hienle/releases/latest/download/OnlyOffice-HienLe.zip)**
