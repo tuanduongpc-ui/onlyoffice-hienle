@@ -63,7 +63,7 @@ function Log([string]$Text, [string]$Color = 'Gray') {
     Write-Host $Text -ForegroundColor $Color
     try { Add-Content -LiteralPath $LogFile -Value ((Get-Date -Format 'HH:mm:ss') + '  ' + $Text) -Encoding UTF8 } catch {}
 }
-function Add-Result([string]$Name, [string]$Version, [string]$Result) { [void]$script:Done.Add([pscustomobject]@{ Name = $Name; Version = $Version; Result = $Result }) }
+function Add-Result([string]$Name, [string]$Version, [string]$Result) { [void]$script:Done.Add([pscustomobject]@{ Name = $Name; Version = $Version; Result = $Result }); $t = Get-Why $Result; if ($t) { Log "        Giai thich: $t" 'Cyan' } }
 
 function Read-Choice([string]$Keys, [string]$Default) {
     # Tra ve so thu tu phim da bam; het 30 giay thi chon mac dinh
@@ -152,7 +152,7 @@ function Install-FromDir([string]$Dir, $Devices, [bool]$Update) {
 function New-RestorePoint {
     Log 'Tao diem khoi phuc he thong...'
     try { Checkpoint-Computer -Description 'Truoc khi cai driver hang' -RestorePointType DEVICE_DRIVER_INSTALL -ErrorAction Stop -WarningAction Stop; Log '  Xong.' }
-    catch { Log "  Khong tao duoc, van tiep tuc: $($_.Exception.Message)" 'Yellow' }
+    catch { Log "  Khong tao duoc, van tiep tuc: $($_.Exception.Message)" 'Yellow'; Log '  Giai thich: Thuong do System Protection dang tat. Khong anh huong viec cai driver.' 'Cyan' }
 }
 
 function Show-Picker($List, [string]$Title, [string]$WebUrl) {
@@ -398,6 +398,7 @@ function Set-HpAdvice($List, $Devices) {
         if ($dev.Count -eq 0) { if ($p.Keys.Count) { $p.Note = 'May khong co thiet bi nay' }; continue }
         $lack = @($dev | Where-Object { $_.Missing })
         if ($lack.Count) { $p.Note = "THIEU DRIVER ($($lack.Count) thiet bi)"; $p.Tick = $true; if (-not $p.Group) { $p.Group = 'Khac (may dang thieu)' }; continue }
+        if ($p.Type -eq 'DRVR' -and @($dev | Where-Object { $_.Inbox -and $_.Id -match $MaAmThanh }).Count) { $p.Note = 'NEN CAI, audio dang dung driver chung cua Windows'; $p.Tick = $true; continue }
         if (@($dev | Where-Object { $_.Inbox -and $_.Class -match '^(Net|MEDIA|Display|Bluetooth)$' }).Count) { $p.Note = 'Dang dung driver co san cua Windows'; continue }
         $old = @($dev | Where-Object { -not $_.Inbox } | ForEach-Object { ConvertTo-Ver $_.Version } | Where-Object { $_ -and $new -and $new -gt $_ -and $new.Major -le $_.Major + 60 })
         if ($old.Count) { $p.Note = "Co the co ban moi, dang dung $($old[0])" } else { $p.Note = 'Da co driver' }
@@ -758,7 +759,7 @@ function Install-Downloaded($File, $Devices) {
     $p = Start-Process -FilePath $setup.FullName -WorkingDirectory $setup.DirectoryName -PassThru -Wait
     Log "     Trinh cai dat ket thuc, ma $($p.ExitCode)"
     if ($p.ExitCode -eq 3010) { $script:NeedReboot = $true }
-    Add-Result $name '' "Da chay trinh cai dat (ma $($p.ExitCode))"
+    Add-Result $name '' $(if ($p.ExitCode -eq 0) { 'Da chay trinh cai dat' } else { "Da chay trinh cai dat (ma $($p.ExitCode))" })
 }
 
 function Invoke-Manual([string]$Maker, [string]$Url, [string]$Search, $Devices) {
@@ -795,13 +796,13 @@ function Invoke-Manual([string]$Maker, [string]$Url, [string]$Search, $Devices) 
 function Write-Report($Before, $After, [string]$Maker, [string]$Model, [string]$Serial, [string]$Url) {
     $e = { param($x) [Net.WebUtility]::HtmlEncode("$x") }
     $rows = ''
-    foreach ($r in $script:Done) { $c = 'bad'; if ($r.Result -match '^(Da cai|Driver da moi|Khong co goi nao can|Da chay)') { $c = 'ok' }; $rows += "<tr><td>$(& $e $r.Name)</td><td>$(& $e $r.Version)</td><td class='$c'>$(& $e $r.Result)</td></tr>`n" }
+    foreach ($r in $script:Done) { $c = 'bad'; if ($r.Result -match '^(Da cai|Driver da moi|Khong co goi nao can|Da chay)') { $c = 'ok' }; $rows += "<tr><td>$(& $e $r.Name)</td><td>$(& $e $r.Version)</td><td class='$c'>$(& $e $r.Result)<br><small>$(& $e (Get-Why $r.Result))</small></td></tr>`n" }
     $now = @{}; foreach ($d in $After) { $now[$d.Id] = $d }
     $dev = ''
     foreach ($d in $Before) {
         $n = $now[$d.Id]
         if (-not $d.Missing -and (-not $n -or $n.Version -eq $d.Version)) { continue }
-        $c = 'ok'; $t = 'Da co driver'; if ($n -and $n.Missing) { $c = 'bad'; $t = "Con thieu (ma $($n.Code))" } elseif (-not $d.Missing) { $t = 'Da cap nhat' }
+        $c = 'ok'; $t = 'Da co driver'; if ($n -and $n.Missing) { $c = 'bad'; $t = "Con thieu (ma $($n.Code): $(Get-CodeWhy $n.Code))" } elseif (-not $d.Missing) { $t = 'Da cap nhat' }
         $dev += "<tr><td>$(& $e $d.Name)<br><small>$(& $e $d.Id)</small></td><td>$(& $e $d.Version) &rarr; $(& $e $n.Version)</td><td class='$c'>$t</td></tr>`n"
     }
     if (-not $dev) { $dev = "<tr><td colspan='3'>Khong co thay doi, khong thiet bi nao thieu driver.</td></tr>" }
@@ -863,7 +864,7 @@ function Main {
     $before = @(Get-Device)
     $miss = @($before | Where-Object { $_.Missing })
     Log "Thiet bi thieu hoac loi driver: $($miss.Count)" 'White'
-    foreach ($d in $miss) { Log "  - $($d.Name) (ma $($d.Code))  $($d.Id)" }
+    foreach ($d in $miss) { Log "  - $($d.Name)  $($d.Id)"; Log "      Ma loi $($d.Code): $(Get-CodeWhy $d.Code)" }
 
     [void](New-Item -ItemType Directory -Path $Work -Force)
     $next = ''
@@ -890,7 +891,7 @@ function Main {
         $left = @($after | Where-Object { $_.Missing })
         Write-Host ''
         $own = @($left | Where-Object { Test-ChinhHang $_ })
-        if ($left.Count) { Log "Con $($left.Count) thiet bi chua co driver:" 'Yellow'; foreach ($d in $left) { Log "  - $($d.Name)  $($d.Id)" 'Yellow' } } else { Log 'HOAN TAT: khong con thiet bi nao thieu driver.' 'Green' }
+        if ($left.Count) { Log "Con $($left.Count) thiet bi chua co driver:" 'Yellow'; foreach ($d in $left) { Log "  - $($d.Name)  $($d.Id)" 'Yellow'; Log "      Ma loi $($d.Code): $(Get-CodeWhy $d.Code)" } } else { Log 'HOAN TAT: khong con thiet bi nao thieu driver.' 'Green' }
         if ($own.Count) { Log 'Audio va touchpad chi lay driver cua hang, khong lay tu Microsoft Catalog.' 'Yellow' }
         if ($script:Extra -eq 'bosung' -and $left.Count -le $own.Count) { $script:Extra = 'khong' }
         if (-not $Only -and $script:Extra -ne 'khong') { $t = 'Chuyen sang kiem tra Wi-Fi, Bluetooth va phan mem audio...'; if ($left.Count -gt $own.Count) { $t = 'Chuyen sang Microsoft Update Catalog cho phan con lai...' }; Log $t 'Cyan' }
@@ -905,6 +906,47 @@ function Main {
     if ($script:Extra -eq 'khong') { return '' }
     if ($script:Extra -eq 'bosung') { return 'bosung' }
     return 'bosungwifi'
+}
+
+# ---------- Giai thich loi ----------
+function Get-CodeWhy($Code) {
+    # Y nghia ma loi trong Device Manager
+    switch ([int]$Code) {
+        0  { return 'dang dung driver man hinh co ban cua Windows, chua co driver cua hang' }
+        1  { return 'thiet bi chua duoc cau hinh dung, driver thieu hoac hong' }
+        10 { return 'thiet bi khong khoi dong duoc, thuong do sai driver; cung co the do phan cung' }
+        18 { return 'can cai lai driver' }
+        28 { return 'chua cai driver' }
+        31 { return 'Windows khong nap duoc driver, can cai driver khac' }
+        37 { return 'driver khoi dong bi loi, can cai lai' }
+        39 { return 'file driver hong hoac thieu, can cai lai' }
+        52 { return 'Windows khong xac minh duoc chu ky so cua driver' }
+    }
+    return ''
+}
+
+function Get-Why([string]$Text) {
+    # Ket qua cai -> nguyen nhan va cach xu ly; rong neu khong phai loi
+    switch -Regex ($Text) {
+        '^Khong tai duoc'        { return 'Mang yeu, bi ngat giua chung, hoac may chu cua hang chan. Kiem tra mang roi chay lai, hoac tai theo link trong bao cao.' }
+        '^Ma bam'                { return 'File tai ve bi thieu hoac khong dung ban goc. Chay lai de tai lai.' }
+        '^Chu ky|^Khong co chu ky' { return 'File khong co chu ky hop le cua hang, co the tai chua het. Kiem tra ngay gio cua may, roi chay lai.' }
+        '^Khong giai nen'        { return 'File tai bi loi, het dung luong o dia, hoac phan mem diet virus chan. Kiem tra roi chay lai.' }
+        '^Cai qua lau'           { return 'Bo cai co the dang cho mot cua so an. Khoi dong lai may roi chay lai lenh.' }
+        '\(ma 1\)'               { return 'Bo cai cua hang gap loi. Khoi dong lai may roi thu lai. Van loi thi tai goi ve, mo file de xem thong bao chi tiet.' }
+        '\(ma 3\)'               { return 'May dang co ban bang hoac moi hon goi nay. Khong can cai lai, tru khi muon dung dung ban cua hang.' }
+        '\(ma 4\)'               { return 'Goi nay can mot goi khac cai truoc (thuong la Chipset hoac driver chinh). Cai xong cac goi kia, khoi dong lai roi cai lai goi nay.' }
+        '\(ma 5\)'               { return 'Goi khong danh cho may nay hoac ban Windows nay, hoac may khong co linh kien do. Bo qua duoc neu thiet bi da chay.' }
+        'ma 1602\b'              { return 'Viec cai bi huy giua chung.' }
+        'ma 1603\b'              { return 'Bo cai gap loi nang. Khoi dong lai may roi thu lai.' }
+        'ma 1618\b'              { return 'Dang co phan mem khac cai dat. Cho cai xong roi chay lai.' }
+        'ma 1638\b'              { return 'May da co phien ban khac cua phan mem nay.' }
+        'ma -?\d+'               { return 'Bo cai cua hang bao loi rieng. Khoi dong lai roi thu lai; van loi thi tai goi ve, mo file de xem thong bao.' }
+        '^Khong co driver khop'  { return 'Goi khong chua ma phan cung cua thiet bi dang can, hoac driver dang dung da moi hon.' }
+        '^Goi khong co lenh'     { return 'Hang khong ho tro cai tu dong goi nay. Tai ve va mo file de cai tay.' }
+        '^Da mo Microsoft Store' { return 'winget khong cai duoc. Bam Get / Install trong cua so Store vua mo.' }
+    }
+    return ''
 }
 
 function Wait-End {

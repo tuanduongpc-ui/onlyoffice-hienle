@@ -172,13 +172,14 @@ function Install-FromFolder($Dev, [string]$Folder, [string]$SourceName) {
     $any = $false
     foreach ($x in $pick.Values) {
         Log "     Cai $($x.File.Name)"
-        if (Install-Inf $x.File.FullName) { $any = $true }
+        if (Install-Inf $x.File.FullName) { $any = $true } else { Log '     Windows tu choi goi nay (thuong do chu ky so hoac sai ban Windows), thu goi khac.' 'Yellow' }
     }
     if ($any -and (Test-Fixed $Dev.Id)) {
         $script:Source[$Dev.Id] = $SourceName
         Log "     => DA NHAN DRIVER" 'Green'
         return $true
     }
+    if ($any) { Log '     Goi da cai nhung thiet bi van bao loi, thu goi khac.' 'Yellow' }
     return $false
 }
 
@@ -422,6 +423,7 @@ function Install-FromCatalog($Dev) {
         }
     }
     Log '     => Chua co driver khop tren Catalog' 'Yellow'
+    Log '        Giai thich: Microsoft khong co goi cho ma phan cung nay, hoac goi khong hop ban Windows. Tai tu trang ho tro cua hang.' 'Cyan'
 }
 
 # ---------- SMBus chipset bi nhan nham thanh touchpad ----------
@@ -874,7 +876,7 @@ function Write-Report($Before, $After, $Cs, $Bios, $Oem, [string]$Updated, [stri
             if ($Oem) { $links += "<a href='$($Oem.Url)'>Ho tro $($Oem.Name)</a>" }
             $q = @(Get-SearchId $d) | Where-Object { $_ -notlike '[*]*' } | Select-Object -Last 1
             if ($q -and -not $d.Hang) { $links += "<a href='$Catalog/Search.aspx?q=$([uri]::EscapeDataString($q))'>Catalog</a>" }
-            $st = "<td class='bad'>Con thieu (ma $($left[$d.Id].Code))</td><td>$($links -join '<br>')</td>"
+            $st = "<td class='bad'>Con thieu (ma $($left[$d.Id].Code): $(& $e (Get-CodeWhy $left[$d.Id].Code)))</td><td>$($links -join '<br>')</td>"
         } else {
             $src = $script:Source[$d.Id]; if (-not $src) { $src = 'Windows Update / tu nhan' }
             $st = "<td class='ok'>Da co driver</td><td>$(& $e $src)</td>"
@@ -885,6 +887,47 @@ function Write-Report($Before, $After, $Cs, $Bios, $Oem, [string]$Updated, [stri
     $body = Get-ReportTable $rows 'Nguon'
     if ($Updated) { $body += '<h2>Cap nhat driver dang co</h2>' + (Get-ReportTable $Updated 'Phien ban') }
     Save-Report ($body + $Extra) $Cs $Bios
+}
+
+# ---------- Giai thich loi ----------
+function Get-CodeWhy($Code) {
+    # Y nghia ma loi trong Device Manager
+    switch ([int]$Code) {
+        0  { return 'dang dung driver man hinh co ban cua Windows, chua co driver cua hang' }
+        1  { return 'thiet bi chua duoc cau hinh dung, driver thieu hoac hong' }
+        10 { return 'thiet bi khong khoi dong duoc, thuong do sai driver; cung co the do phan cung' }
+        18 { return 'can cai lai driver' }
+        28 { return 'chua cai driver' }
+        31 { return 'Windows khong nap duoc driver, can cai driver khac' }
+        37 { return 'driver khoi dong bi loi, can cai lai' }
+        39 { return 'file driver hong hoac thieu, can cai lai' }
+        52 { return 'Windows khong xac minh duoc chu ky so cua driver' }
+    }
+    return ''
+}
+
+function Get-Why([string]$Text) {
+    # Ket qua cai -> nguyen nhan va cach xu ly; rong neu khong phai loi
+    switch -Regex ($Text) {
+        '^Khong tai duoc'        { return 'Mang yeu, bi ngat giua chung, hoac may chu cua hang chan. Kiem tra mang roi chay lai, hoac tai theo link trong bao cao.' }
+        '^Ma bam'                { return 'File tai ve bi thieu hoac khong dung ban goc. Chay lai de tai lai.' }
+        '^Chu ky|^Khong co chu ky' { return 'File khong co chu ky hop le cua hang, co the tai chua het. Kiem tra ngay gio cua may, roi chay lai.' }
+        '^Khong giai nen'        { return 'File tai bi loi, het dung luong o dia, hoac phan mem diet virus chan. Kiem tra roi chay lai.' }
+        '^Cai qua lau'           { return 'Bo cai co the dang cho mot cua so an. Khoi dong lai may roi chay lai lenh.' }
+        '\(ma 1\)'               { return 'Bo cai cua hang gap loi. Khoi dong lai may roi thu lai. Van loi thi tai goi ve, mo file de xem thong bao chi tiet.' }
+        '\(ma 3\)'               { return 'May dang co ban bang hoac moi hon goi nay. Khong can cai lai, tru khi muon dung dung ban cua hang.' }
+        '\(ma 4\)'               { return 'Goi nay can mot goi khac cai truoc (thuong la Chipset hoac driver chinh). Cai xong cac goi kia, khoi dong lai roi cai lai goi nay.' }
+        '\(ma 5\)'               { return 'Goi khong danh cho may nay hoac ban Windows nay, hoac may khong co linh kien do. Bo qua duoc neu thiet bi da chay.' }
+        'ma 1602\b'              { return 'Viec cai bi huy giua chung.' }
+        'ma 1603\b'              { return 'Bo cai gap loi nang. Khoi dong lai may roi thu lai.' }
+        'ma 1618\b'              { return 'Dang co phan mem khac cai dat. Cho cai xong roi chay lai.' }
+        'ma 1638\b'              { return 'May da co phien ban khac cua phan mem nay.' }
+        'ma -?\d+'               { return 'Bo cai cua hang bao loi rieng. Khoi dong lai roi thu lai; van loi thi tai goi ve, mo file de xem thong bao.' }
+        '^Khong co driver khop'  { return 'Goi khong chua ma phan cung cua thiet bi dang can, hoac driver dang dung da moi hon.' }
+        '^Goi khong co lenh'     { return 'Hang khong ho tro cai tu dong goi nay. Tai ve va mo file de cai tay.' }
+        '^Da mo Microsoft Store' { return 'winget khong cai duoc. Bam Get / Install trong cua so Store vua mo.' }
+    }
+    return ''
 }
 
 function Get-ReportTable([string]$Rows, [string]$LastHead) {
@@ -913,7 +956,7 @@ function New-RestorePoint {
     if (-not $TaoDiemKhoiPhuc) { return }
     Log 'Tao diem khoi phuc he thong...'
     try { Checkpoint-Computer -Description 'Truoc khi cai driver' -RestorePointType DEVICE_DRIVER_INSTALL -ErrorAction Stop -WarningAction Stop; Log '  Xong.' }
-    catch { Log "  Khong tao duoc, van tiep tuc: $($_.Exception.Message)" 'Yellow' }
+    catch { Log "  Khong tao duoc, van tiep tuc: $($_.Exception.Message)" 'Yellow'; Log '  Giai thich: Thuong do System Protection dang tat. Khong anh huong viec cai driver.' 'Cyan' }
 }
 
 function Install-Round([scriptblock]$Action) {
@@ -972,7 +1015,7 @@ function Main {
 
     $before = @(Get-MissingDevice)
     Log "Phat hien $($before.Count) thiet bi thieu hoac loi driver:" 'White'
-    foreach ($d in $before) { Log "  - $($d.Name) (ma $($d.Code))  $($d.Id)" }
+    foreach ($d in $before) { Log "  - $($d.Name)  $($d.Id)"; Log "      Ma loi $($d.Code): $(Get-CodeWhy $d.Code)" }
 
     $script:ChanTouchpad = -not (Test-RealTouchpad)
     $wrong = @()
