@@ -18,11 +18,33 @@ if (-not $isAdmin -or $is32on64) {
     Write-Host "Can quyen quan tri. Bam 'Yes' o hop thoai de tiep tuc..." -ForegroundColor Yellow
     $cmd = "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; irm '$SelfUrl' | iex"
     try { Start-Process $ps -Verb RunAs -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", $cmd) -ErrorAction Stop }
-    catch { Write-Host "Chua duoc cap quyen quan tri, da dung lai." -ForegroundColor Red }
+    catch { Write-Host "Chua duoc cap quyen quan tri, da dung lai." -ForegroundColor Red; Write-Host 'Giai thich: ban da bam No, hoac tai khoan khong co quyen. Bam chuot phai vao PowerShell, chon Run as administrator, roi dan lai lenh.' -ForegroundColor Cyan }
     return
 }
 
 $env:TD_MENU = 'update'
+function Get-ErrWhy([string]$Text) {
+    # Thong bao loi tieng Anh cua Windows / .NET -> nguyen nhan va cach xu ly
+    switch -Regex ($Text) {
+        '\(404\)'                { return 'Hang da go hoac doi link nay. Tai goi tu trang ho tro cua hang.' }
+        '\((401|403)\)'          { return 'May chu tu choi cho tai. Thu lai sau, hoac tai tu trang ho tro cua hang.' }
+        '\((429|5\d\d)\)'        { return 'May chu dang qua tai hoac bao tri. Cho vai phut roi thu lai.' }
+        'could not be resolved|No such host|name or service not known|0x80072EE7|0x8024402C' { return 'Khong tim thay may chu: mat mang hoac loi DNS. Kiem tra mang roi thu lai.' }
+        'Unable to connect|actively refused|unreachable|0x80072EFD|0x80072EE2' { return 'Khong ket noi duoc: mang yeu, tuong lua hoac phan mem diet virus chan.' }
+        'timed out|timeout'      { return 'Mang qua cham hoac may chu khong tra loi. Thu lai.' }
+        'connection was (closed|aborted)|forcibly closed|transport connection|was aborted' { return 'Mang bi ngat giua chung. Thu lai.' }
+        'SSL|TLS|trust relationship|secure channel' { return 'Khong mo duoc ket noi bao mat. Kiem tra ngay gio cua may, roi thu lai.' }
+        'not enough (space|disk)|disk is full|0x80070070' { return 'O dia het cho trong. Don bot roi chay lai.' }
+        'used by another process' { return 'File dang bi phan mem khac giu (thuong la phan mem diet virus). Khoi dong lai may roi chay lai.' }
+        'virus|unwanted software|0x800700E1' { return 'Phan mem diet virus chan file nay. Khong tat diet virus voi file tai ngoai trang cua hang.' }
+        'Access .*denied|UnauthorizedAccess|0x80070005' { return 'Windows khong cho ghi. Mo PowerShell bang quyen Administrator, hoac kiem tra phan mem diet virus.' }
+        '0x80070422|service cannot be started' { return 'Dich vu Windows Update dang bi tat. Mo services.msc, bat lai Windows Update roi thu lai.' }
+        '0x8024500C|0x8024002E|0x80240438' { return 'Windows Update dang bi chan bang chinh sach. Chay: irm https://tuanduongpc.com/i/update | iex, chon 2 de khoi phuc.' }
+        '0x8024[0-9A-Fa-f]{4}'   { return 'Windows Update gap loi. Khoi dong lai may roi thu lai.' }
+        '^\s*LOI: '              { return 'Loi ngoai du kien. Chup man hinh nay de kiem tra.' }
+    }
+    return ''
+}
 function Wait-End {
     # Tra ve noi dung lenh ban dau neu nguoi dung muon quay lai menu, rong neu tat cua so
     while ($true) {
@@ -200,7 +222,9 @@ try {
     $pick = $LASTEXITCODE
     if ($pick -eq 1) { Enable-DriverOnly $info } elseif ($pick -eq 2) { Restore-Update $info } elseif ($pick -eq 3) { Show-State $info }
 } catch {
-    Write-Host "LOI: $($_.Exception.Message) (dong $($_.InvocationInfo.ScriptLineNumber))" -ForegroundColor Red
+    $m = "LOI: $($_.Exception.Message) (dong $($_.InvocationInfo.ScriptLineNumber))"
+    Write-Host $m -ForegroundColor Red
+    Write-Host "Giai thich: $(Get-ErrWhy $m)" -ForegroundColor Cyan
 }
 $again = Wait-End
     if ($again) { Clear-Host; $again | Invoke-Expression } elseif ($Host.Name -eq 'ConsoleHost') { exit }

@@ -15,7 +15,7 @@ if (-not $env:DRV_TEST -and (-not $isAdmin -or $is32on64)) {
     $pre = ''; if ("$env:TD_MODE" -match '^[a-z]+$') { $pre = "`$env:TD_MODE='$env:TD_MODE'; " }
     $cmd = $pre + "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; irm '$SelfUrl' | iex"
     try { Start-Process $ps -Verb RunAs -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", $cmd) -ErrorAction Stop }
-    catch { Write-Host "Chua duoc cap quyen quan tri, da dung lai." -ForegroundColor Red }
+    catch { Write-Host "Chua duoc cap quyen quan tri, da dung lai." -ForegroundColor Red; Write-Host 'Giai thich: ban da bam No, hoac tai khoan khong co quyen. Bam chuot phai vao PowerShell, chon Run as administrator, roi dan lai lenh.' -ForegroundColor Cyan }
     return
 }
 $env:SELF = $null
@@ -72,9 +72,33 @@ $script:InfText    = @{}   # noi dung INF da doc
 [Net.ServicePointManager]::DefaultConnectionLimit = 16
 $script:TriedFiles = @{}   # goi da tai -> thu muc giai nen
 
+function Get-ErrWhy([string]$Text) {
+    # Thong bao loi tieng Anh cua Windows / .NET -> nguyen nhan va cach xu ly
+    switch -Regex ($Text) {
+        '\(404\)'                { return 'Hang da go hoac doi link nay. Tai goi tu trang ho tro cua hang.' }
+        '\((401|403)\)'          { return 'May chu tu choi cho tai. Thu lai sau, hoac tai tu trang ho tro cua hang.' }
+        '\((429|5\d\d)\)'        { return 'May chu dang qua tai hoac bao tri. Cho vai phut roi thu lai.' }
+        'could not be resolved|No such host|name or service not known|0x80072EE7|0x8024402C' { return 'Khong tim thay may chu: mat mang hoac loi DNS. Kiem tra mang roi thu lai.' }
+        'Unable to connect|actively refused|unreachable|0x80072EFD|0x80072EE2' { return 'Khong ket noi duoc: mang yeu, tuong lua hoac phan mem diet virus chan.' }
+        'timed out|timeout'      { return 'Mang qua cham hoac may chu khong tra loi. Thu lai.' }
+        'connection was (closed|aborted)|forcibly closed|transport connection|was aborted' { return 'Mang bi ngat giua chung. Thu lai.' }
+        'SSL|TLS|trust relationship|secure channel' { return 'Khong mo duoc ket noi bao mat. Kiem tra ngay gio cua may, roi thu lai.' }
+        'not enough (space|disk)|disk is full|0x80070070' { return 'O dia het cho trong. Don bot roi chay lai.' }
+        'used by another process' { return 'File dang bi phan mem khac giu (thuong la phan mem diet virus). Khoi dong lai may roi chay lai.' }
+        'virus|unwanted software|0x800700E1' { return 'Phan mem diet virus chan file nay. Khong tat diet virus voi file tai ngoai trang cua hang.' }
+        'Access .*denied|UnauthorizedAccess|0x80070005' { return 'Windows khong cho ghi. Mo PowerShell bang quyen Administrator, hoac kiem tra phan mem diet virus.' }
+        '0x80070422|service cannot be started' { return 'Dich vu Windows Update dang bi tat. Mo services.msc, bat lai Windows Update roi thu lai.' }
+        '0x8024500C|0x8024002E|0x80240438' { return 'Windows Update dang bi chan bang chinh sach. Chay: irm https://tuanduongpc.com/i/update | iex, chon 2 de khoi phuc.' }
+        '0x8024[0-9A-Fa-f]{4}'   { return 'Windows Update gap loi. Khoi dong lai may roi thu lai.' }
+        '^\s*LOI: '              { return 'Loi ngoai du kien. Chup man hinh nay, kem file nhat ky ngoai Desktop, de kiem tra.' }
+    }
+    return ''
+}
+
 function Log([string]$Text, [string]$Color = 'Gray') {
     Write-Host $Text -ForegroundColor $Color
     try { Add-Content -LiteralPath $LogFile -Value ((Get-Date -Format 'HH:mm:ss') + '  ' + $Text) -Encoding UTF8 } catch {}
+    if ($Color -match '^(Yellow|Red)$') { $w = Get-ErrWhy $Text; if ($w) { Log "        Giai thich: $w" 'Cyan' } }
 }
 
 # ---------- Quet thiet bi ----------
@@ -207,7 +231,7 @@ function Invoke-WindowsUpdateDriver([switch]$Audio) {
         $dl = $session.CreateUpdateDownloader(); $dl.Updates = $list; [void]$dl.Download()
         $ready = New-Object -ComObject Microsoft.Update.UpdateColl
         foreach ($u in $list) { if ($u.IsDownloaded) { [void]$ready.Add($u) } }
-        if ($ready.Count -eq 0) { Log '  Tai khong thanh cong.' 'Yellow'; return }
+        if ($ready.Count -eq 0) { Log '  Tai khong thanh cong.' 'Yellow'; Log '  Giai thich: mang bi ngat hoac Windows Update dang ban. Khoi dong lai may roi thu lai.' 'Cyan'; return }
         if (-not $script:Restored) { $script:Restored = $true; New-RestorePoint }
         Log '  Dang cai...'
         $ins = $session.CreateUpdateInstaller(); $ins.Updates = $ready
@@ -216,7 +240,7 @@ function Invoke-WindowsUpdateDriver([switch]$Audio) {
         for ($i = 0; $i -lt $ready.Count; $i++) {
             $rc = $res.GetUpdateResult($i).ResultCode
             if ($rc -eq 2 -or $rc -eq 3) { Log "  OK   $($ready.Item($i).Title)" 'Green' }
-            else { Log "  LOI  $($ready.Item($i).Title)" 'Yellow' }
+            else { Log "  LOI  $($ready.Item($i).Title)" 'Yellow'; Log '       Giai thich: Windows Update khong cai duoc goi nay. Khoi dong lai may roi thu lai.' 'Cyan' }
         }
     } catch {
         Log "  Windows Update khong dung duoc: $($_.Exception.Message.Trim())" 'Yellow'
@@ -405,7 +429,7 @@ function Get-CatalogPackage($File) {
 
 function Install-FromCatalog($Dev) {
     Log "  [$($Dev.Name)]  $($Dev.Id)" 'White'
-    if (@($Dev.Ids).Count -eq 0) { Log '     Khong co Hardware ID de tra.' 'Yellow'; return }
+    if (@($Dev.Ids).Count -eq 0) { Log '     Khong co Hardware ID de tra.' 'Yellow'; Log '     Giai thich: Windows khong doc duoc ma phan cung. Cai Chipset truoc, khoi dong lai; van vay thi co the linh kien hong hoac long cap.' 'Cyan'; return }
     $done = @{}; $left = $MaxTai
     foreach ($id in @(Get-SearchId $Dev)) {
         $items = @(Search-Catalog $id | Where-Object { -not $done.ContainsKey($_.Guid) })
@@ -668,7 +692,7 @@ function Update-Device($Dev) {
             }
         } catch { $failed = $true; Log "     Loi: $($_.Exception.Message)" 'Yellow' }
     }
-    if ($failed) { Log '     => Chua cap nhat duoc, xem nhat ky.' 'Yellow'; return 'Chua cap nhat duoc' }
+    if ($failed) { Log '     => Chua cap nhat duoc, xem nhat ky.' 'Yellow'; Log '        Giai thich: goi moi khong hop may hoac Windows giu ban cu. Driver dang co van dung binh thuong.' 'Cyan'; return 'Chua cap nhat duoc' }
     if ($new.Count) { Log '     => Windows giu ban dang dung vi khong co ban moi hon hop voi thiet bi.' 'Green'; return 'Khong co ban moi hon hop voi thiet bi' }
     Log '     => Dang la ban moi nhat phu hop voi may.' 'Green'
     return 'Dang la ban moi nhat phu hop'
@@ -767,7 +791,7 @@ function Install-AudioApp {
         }
         if ($ok) { Log '     => Da cai' 'Green'; & $row $name 'Da cai' 'ok' }
         else {
-            Log '     => Khong cai tu dong duoc, mo Microsoft Store de ban bam Get / Install.' 'Yellow'
+            Log '     => Khong cai tu dong duoc, mo Microsoft Store de ban bam Get / Install.' 'Yellow'; Log '        Giai thich: winget loi, thuong do Microsoft Store chua cap nhat hoac chua dang nhap. Bam Get / Install trong cua so Store vua mo.' 'Cyan'
             try { Start-Process explorer.exe -ArgumentList "ms-windows-store://pdp/?ProductId=$id" } catch {}
             & $row $name 'Chua cai duoc tu dong, da mo Microsoft Store' 'bad'
         }
@@ -858,7 +882,7 @@ function Install-OfficialTool($Missing, $Oem) {
         & choice.exe /C CK /N /T 30 /D K
         if ($LASTEXITCODE -ne 1) { continue }
         & winget.exe install -e --id $id --source winget --accept-source-agreements --accept-package-agreements
-        if ($LASTEXITCODE -eq 0) { Log "  Da cai $id. Mo tu menu Start de quet driver." 'Green' } else { Log "  Khong cai duoc $id (ma $LASTEXITCODE)" 'Yellow' }
+        if ($LASTEXITCODE -eq 0) { Log "  Da cai $id. Mo tu menu Start de quet driver." 'Green' } else { Log "  Khong cai duoc $id (ma $LASTEXITCODE)" 'Yellow'; Log '  Giai thich: winget loi hoac mat mang. Tai cong cu tu trang ho tro cua hang, link trong bao cao.' 'Cyan' }
     }
 }
 
@@ -923,6 +947,8 @@ function Get-Why([string]$Text) {
         'ma 1618\b'              { return 'Dang co phan mem khac cai dat. Cho cai xong roi chay lai.' }
         'ma 1638\b'              { return 'May da co phien ban khac cua phan mem nay.' }
         'ma -?\d+'               { return 'Bo cai cua hang bao loi rieng. Khoi dong lai roi thu lai; van loi thi tai goi ve, mo file de xem thong bao.' }
+        '^(Cai khong thanh cong|Loi:)' { return 'Bo cai cua hang gap loi. Khoi dong lai may roi thu lai; van loi thi tai goi tu trang ho tro cua hang.' }
+        '^Mat mang'              { return 'Cam lai mang roi chay lai.' }
         '^Khong co driver khop'  { return 'Goi khong chua ma phan cung cua thiet bi dang can, hoac driver dang dung da moi hon.' }
         '^Goi khong co lenh'     { return 'Hang khong ho tro cai tu dong goi nay. Tai ve va mo file de cai tay.' }
         '^Da mo Microsoft Store' { return 'winget khong cai duoc. Bam Get / Install trong cua so Store vua mo.' }
