@@ -479,6 +479,8 @@ function Get-ExtraPackage([string]$Model) {
     foreach ($x in $json) {
         if ($x.Path -notmatch '^FOLDER\d+M/\d+/[\w.\-]+\.exe$' -or $x.Type -eq 'BIOS') { continue }
         if (@($x.Models.$family) -notcontains $num[-1]) { continue }
+        # Cung so may nhung khac kieu (vd. OptiPlex 7090 va 7090 Ultra) dung goi khac nhau
+        if ($x.May -and $x.May.$key -and $Model -notmatch $x.May.$key) { continue }
         $kind = 'Driver'; if ($x.Type -eq 'APAC') { $kind = 'Ung dung' } elseif ($x.Type -eq 'FRMW') { $kind = 'Firmware' }
         $os = $x.Os; if ($web.Count) { $os = $x.Web.$key }
         [pscustomobject]@{ Type = $x.Type; Kind = $kind; Group = (Get-DellGroup $x.Category $x.Name $x.Type); Category = $x.Category; Name = $x.Name; Id = $x.Id; Path = $x.Path; Sha256 = "$($x.Sha256)"
@@ -721,7 +723,13 @@ function Main {
         $missing  = @($devices | Where-Object { $_.Missing })
         $need     = @($plan | Where-Object { $_.Need })
         $bios     = Get-NewBios $packages
+        $extra    = @(); try { $extra = @(Get-ExtraPackage "$($cs.Model)") } catch { Log "Khong doc duoc danh sach bo sung: $($_.Exception.Message)" 'Yellow' }
         $apps     = @(Get-AudioApp $devices $packages)
+        if (-not $apps.Count) {
+            # Catalog khong co phan mem am thanh: lay ban Waves MaxxAudio ma trang Dell ghi cho dong may nay
+            $win = 'Windows 10'; if ($Build -ge 22000) { $win = 'Windows 11' }
+            $apps = @(Get-AudioApp $devices @($extra | Where-Object { $_.Name -match 'Waves|Maxx' -and ($_.Os -eq '' -or $_.Os -match $win) }))
+        }
         $newApps  = @($apps | Where-Object { -not $_.Installed })
         # Driver am thanh cua may (khong tinh dock)
         $audio    = @($plan | Where-Object { $_.Package.Category -match 'Audio' })
@@ -739,7 +747,7 @@ function Main {
 
         $mode = 3
         if ($Only -ne 'audio') { $script:Extra = '' }
-        $list = @(); try { $list = @(Get-DellList $catalog $plan $apps @(Get-ExtraPackage "$($cs.Model)")); Set-Advice $list $devices $plan $apps $bios; $list = @($list | Where-Object { $_.Group -ne $NhomKhac -or $_.Tick }) } catch { Log "Khong lap duoc danh sach goi: $($_.Exception.Message)" 'Yellow' }
+        $list = @(); try { $list = @(Get-DellList $catalog $plan $apps $extra); Set-Advice $list $devices $plan $apps $bios; $list = @($list | Where-Object { $_.Group -ne $NhomKhac -or $_.Tick }) } catch { Log "Khong lap duoc danh sach goi: $($_.Exception.Message)" 'Yellow' }
         $page = 'https://www.dell.com/support/home/'; if ($serial -match '^[A-Za-z0-9]{5,7}$') { $page = "https://www.dell.com/support/home/en-us/product-support/servicetag/$serial/drivers" }
         $box = $null
         if ($Only -ne 'audio' -and $list.Count) {
