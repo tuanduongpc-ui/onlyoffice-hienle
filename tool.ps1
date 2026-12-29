@@ -1,0 +1,239 @@
+# Tai va cai phan mem thong dung, luon lay ban moi nhat tu trang chinh hang
+# Cach dung: irm https://tuanduongpc.com/i/tool | iex
+# May tinh Tuan Duong - https://github.com/tuanduongpc-ui/onlyoffice-hienle
+& {
+$ErrorActionPreference = 'Stop'
+$RawUrl = 'https://raw.githubusercontent.com/tuanduongpc-ui/onlyoffice-hienle/main'
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
+try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
+
+$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $isAdmin) {
+    Write-Host "Can quyen quan tri. Bam 'Yes' o hop thoai de tiep tuc..." -ForegroundColor Yellow
+    $cmd = "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; irm '$RawUrl/tool.ps1' | iex"
+    try { Start-Process powershell.exe -Verb RunAs -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "`"$cmd`"" }
+    catch { Write-Host 'Chua duoc cap quyen quan tri, da dung lai.' -ForegroundColor Red; Write-Host 'Giai thich: ban da bam No, hoac tai khoan khong co quyen. Bam chuot phai vao PowerShell, chon Run as administrator, roi dan lai lenh.' -ForegroundColor Cyan }
+    return
+}
+$env:TD_MENU = 'tool'     # noi quay lai khi bam M
+
+$Agent   = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36'
+$Is64    = [Environment]::Is64BitOperatingSystem
+$Folder  = Join-Path ([Environment]::GetFolderPath('Desktop')) 'PhanMem-TuanDuong'
+$Work    = Join-Path $env:TEMP ('td_tool_' + [Guid]::NewGuid().ToString('N'))
+
+# Url: thu lan luot tu tren xuong. Ky: ten nguoi ky so du kien. Winget: du phong khi tai thang khong duoc.
+$Apps = @(
+    [pscustomobject]@{ Name = 'Zalo'; File = 'ZaloSetup.exe'; Arg = '/S'; Ky = 'VNG|Zalo'; Reg = '^Zalo( |$)'; Winget = 'VNGCorp.Zalo'; Page = 'https://zalo.me/pc'
+        Url = @('https://zalo.me/download/zalo-pc?utm=90000'); Note = '' }
+    [pscustomobject]@{ Name = 'Google Chrome'; File = 'GoogleChrome.msi'; Arg = ''; Ky = 'Google'; Reg = '^Google Chrome$'; Winget = 'Google.Chrome'; Page = 'https://www.google.com/chrome/'
+        Url = @($(if ($Is64) { 'https://dl.google.com/chrome/install/googlechromestandaloneenterprise64.msi' } else { 'https://dl.google.com/chrome/install/googlechromestandaloneenterprise.msi' })); Note = '' }
+    [pscustomobject]@{ Name = 'Zoom'; File = 'ZoomInstaller.msi'; Arg = ''; Ky = 'Zoom'; Reg = '^Zoom( Workplace)?( \(|$)'; Winget = 'Zoom.Zoom'; Page = 'https://zoom.us/download'
+        Url = @($(if ($Is64) { 'https://zoom.us/client/latest/ZoomInstallerFull.msi?archType=x64' } else { 'https://zoom.us/client/latest/ZoomInstallerFull.msi' })); Note = '' }
+    [pscustomobject]@{ Name = 'TreeSize Free'; File = 'TreeSizeFreeSetup.exe'; Arg = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-'; Ky = 'JAM Software'; Reg = '^TreeSize Free'; Winget = 'JAMSoftware.TreeSize.Free'; Page = 'https://www.jam-software.com/treesize_free'
+        Url = @($(if ($Is64) { 'https://downloads.jam-software.de/treesize_free/TreeSizeFreeSetup.exe' } else { 'https://downloads.jam-software.de/treesize_free/TreeSizeFreeSetup_x86.exe' })); Note = 'mien phi cho ca nhan, may cong ty can mua ban quyen' }
+    [pscustomobject]@{ Name = 'Coc Coc'; File = 'CocCocSetup.exe'; Arg = '/silent /install'; Ky = 'Coc ?Coc|C\u1ED1c C\u1ED1c|C\u1ED0C C\u1ED0C'; Reg = '^(Coc ?Coc|C\u1ED1c C\u1ED1c|CocCoc)'; Winget = ''; Page = 'https://coccoc.com/download'
+        Url = @($(if ($Is64) { 'https://files.coccoc.com/browser/x64/coccoc_standalone_vi.exe'; 'https://files2.coccoc.com/browser/x64/coccoc_vi_machine.exe'; 'https://files.coccoc.com/browser/x64/coccoc_standalone_en.exe' })); Note = '' }
+)
+
+function Get-ErrWhy([string]$Text) {
+    # Thong bao loi tieng Anh cua Windows / .NET -> nguyen nhan va cach xu ly
+    switch -Regex ($Text) {
+        '\(404\)'                { return 'Hang da go hoac doi link nay. Tai goi tu trang ho tro cua hang.' }
+        '\((401|403)\)'          { return 'May chu tu choi cho tai. Thu lai sau, hoac tai tu trang ho tro cua hang.' }
+        '\((429|5\d\d)\)'        { return 'May chu dang qua tai hoac bao tri. Cho vai phut roi thu lai.' }
+        'could not be resolved|No such host|name or service not known|0x80072EE7|0x8024402C' { return 'Khong tim thay may chu: mat mang hoac loi DNS. Kiem tra mang roi thu lai.' }
+        'Unable to connect|actively refused|unreachable|0x80072EFD|0x80072EE2' { return 'Khong ket noi duoc: mang yeu, tuong lua hoac phan mem diet virus chan.' }
+        'timed out|timeout'      { return 'Mang qua cham hoac may chu khong tra loi. Thu lai.' }
+        'connection was (closed|aborted)|forcibly closed|transport connection|was aborted' { return 'Mang bi ngat giua chung. Thu lai.' }
+        'SSL|TLS|trust relationship|secure channel' { return 'Khong mo duoc ket noi bao mat. Kiem tra ngay gio cua may, roi thu lai.' }
+        'not enough (space|disk)|disk is full|0x80070070' { return 'O dia het cho trong. Don bot roi chay lai.' }
+        'used by another process' { return 'File dang bi phan mem khac giu (thuong la phan mem diet virus). Khoi dong lai may roi chay lai.' }
+        'virus|unwanted software|0x800700E1' { return 'Phan mem diet virus chan file nay. Khong tat diet virus voi file tai ngoai trang cua hang.' }
+        'Access .*denied|UnauthorizedAccess|0x80070005' { return 'Windows khong cho ghi. Mo PowerShell bang quyen Administrator, hoac kiem tra phan mem diet virus.' }
+        '0x80070422|service cannot be started' { return 'Dich vu Windows Update dang bi tat. Mo services.msc, bat lai Windows Update roi thu lai.' }
+        '0x8024500C|0x8024002E|0x80240438' { return 'Windows Update dang bi chan bang chinh sach. Chay: irm https://tuanduongpc.com/i/update | iex, chon 2 de khoi phuc.' }
+        '0x8024[0-9A-Fa-f]{4}'   { return 'Windows Update gap loi. Khoi dong lai may roi thu lai.' }
+        '^\s*LOI: '              { return 'Loi ngoai du kien. Chup man hinh nay de kiem tra.' }
+    }
+    return ''
+}
+
+function Log([string]$Text, [string]$Color = 'Gray') {
+    Write-Host $Text -ForegroundColor $Color
+    if ($Color -match '^(Yellow|Red)$') { $w = Get-ErrWhy $Text; if ($w) { Write-Host "        Giai thich: $w" -ForegroundColor Cyan } }
+}
+function Why([string]$Text) { Write-Host "        Giai thich: $Text" -ForegroundColor Cyan }
+
+function Get-Installed($App) {
+    # Phien ban dang co tren may, rong neu chua cai
+    foreach ($k in 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*') {
+        foreach ($x in @(Get-ItemProperty $k -ErrorAction SilentlyContinue)) {
+            if ("$($x.DisplayName)" -match $App.Reg) { if ($x.DisplayVersion) { return "$($x.DisplayVersion)" } else { return 'da co' } }
+        }
+    }
+    return ''
+}
+
+function Save-File([string]$Url, [string]$Path) {
+    $q = [Net.WebRequest]::Create($Url); $q.UserAgent = $Agent; $q.Timeout = 30000; $q.ReadWriteTimeout = 60000; $q.AllowAutoRedirect = $true
+    $r = $q.GetResponse()
+    try {
+        if ($r.ResponseUri.Scheme -ne 'https') { throw 'May chu chuyen sang ket noi khong ma hoa, khong tai.' }
+        $all = [long]$r.ContentLength; $in = $r.GetResponseStream(); $out = [IO.File]::Create($Path)
+        try {
+            $buf = New-Object byte[] 262144; $sum = 0L; $last = -10
+            while (($n = $in.Read($buf, 0, $buf.Length)) -gt 0) {
+                $out.Write($buf, 0, $n); $sum += $n
+                if ($all -gt 0) { $p = [int][math]::Floor(100 * $sum / $all); if ($p -ge $last + 10) { $last = $p - $p % 10; Write-Host "`r     Dang tai $last% cua $([math]::Round($all / 1MB)) MB   " -NoNewline } }
+            }
+        } finally { $out.Close(); $in.Close() }
+        Write-Host ''
+        if ($all -gt 0 -and $sum -ne $all) { throw 'The connection was closed: file tai ve bi thieu.' }
+    } finally { $r.Close() }
+}
+
+function Test-File($App, [string]$Path) {
+    # Dung loai file va co chu ky so hop le moi dung
+    $b = New-Object byte[] 4; $f = [IO.File]::OpenRead($Path); try { [void]$f.Read($b, 0, 4) } finally { $f.Close() }
+    $h = [BitConverter]::ToString($b)
+    if ($App.File -like '*.msi') { $ok = $h -eq 'D0-CF-11-E0' } else { $ok = $h -like '4D-5A*' }
+    if (-not $ok) { Log '     File tai ve khong phai bo cai.' 'Yellow'; Why 'trang cua hang tra ve mot trang web thay vi bo cai, co the hang vua doi link.'; return $false }
+    $s = Get-AuthenticodeSignature -LiteralPath $Path
+    if ("$($s.Status)" -ne 'Valid') { Log "     Chu ky so khong hop le ($($s.Status)), khong dung file nay." 'Red'; Why 'file tai bi loi hoac khong phai ban goc. Kiem tra ngay gio cua may roi thu lai.'; return $false }
+    $who = "$($s.SignerCertificate.Subject)"; $name = [regex]::Match($who, 'CN="?([^",]+)').Groups[1].Value
+    if ($who -match $App.Ky) { Log "     Chu ky so hop le: $name"; return $true }
+    Log "     File co chu ky hop le nhung nguoi ky la: $name" 'Yellow'
+    return ("$(Read-Host '     Van dung file nay? Go C roi Enter de dong y, Enter de bo qua')".Trim() -eq 'C')
+}
+
+function Get-App($App, [string]$Dir) {
+    # Tra ve duong dan bo cai, rong neu khong tai duoc
+    [void](New-Item -ItemType Directory -Path $Dir -Force)
+    $path = Join-Path $Dir $App.File
+    foreach ($u in $App.Url) {
+        try { Save-File $u $path; if (Test-File $App $path) { return $path } }
+        catch { Write-Host ''; $m = $_.Exception.Message; if ($_.Exception.InnerException) { $m = $_.Exception.InnerException.Message }; Log "     Tai loi: $m" 'Yellow' }
+        Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+    }
+    return ''
+}
+
+function Install-App($App) {
+    $path = @(Get-App $App $Work)[-1]
+    if ($path) {
+        Log '     Dang cai...'
+        if ($App.File -like '*.msi') { $p = Start-Process "$env:SystemRoot\System32\msiexec.exe" -ArgumentList "/i `"$path`" /qn /norestart" -PassThru }
+        elseif ($App.Arg) { $p = Start-Process $path -ArgumentList $App.Arg -PassThru } else { $p = Start-Process $path -PassThru }
+        $null = $p.Handle
+        if (-not $p.WaitForExit(15 * 60000)) { Why 'bo cai chay qua 15 phut, co the dang cho mot cua so an. Khoi dong lai may roi thu lai.'; return 'Cai qua lau, chua ro ket qua' }
+        $code = $p.ExitCode; Start-Sleep -Seconds 2
+        Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+        if ($code -eq 0) { return 'Da cai' }
+        if ($code -in 3010, 1641) { return 'Da cai, can khoi dong lai may' }
+        $now = Get-Installed $App
+        switch ($code) {
+            1602 { Why 'viec cai bi huy giua chung.' }
+            1603 { if ($now) { Why "may dang co $($App.Name) $now, thuong la ban bang hoac moi hon nen bo cai khong ghi de." } else { Why 'bo cai gap loi nang. Dong phan mem do neu dang mo, khoi dong lai may roi thu lai.' } }
+            1618 { Why 'dang co phan mem khac cai dat. Cho cai xong roi chay lai.' }
+            1638 { Why 'may da co phien ban khac cua phan mem nay.' }
+            default { Why 'bo cai cua hang bao loi rieng. Khoi dong lai may roi thu lai.' }
+        }
+        if ($now) { return "Giu ban dang co $now (ma $code)" }
+        return "Cai khong thanh cong (ma $code)"
+    }
+    if ($App.Winget -and (Get-Command winget.exe -ErrorAction SilentlyContinue)) {
+        Log '     Thu lai bang winget cua Microsoft...'
+        & winget.exe install --id $App.Winget -e --source winget --silent --accept-package-agreements --accept-source-agreements | Out-Host
+        if ($LASTEXITCODE -eq 0) { return 'Da cai (qua winget)' }
+    }
+    Start-Process $App.Page
+    Why 'khong tai tu dong duoc, da mo trang chinh hang de ban tai tay.'
+    return 'Chua cai, da mo trang tai'
+}
+
+function Show-Picker($List) {
+    # Cua so tich chon. Tra ve $null neu khong mo duoc cua so
+    try {
+        Add-Type -AssemblyName System.Windows.Forms, System.Drawing -ErrorAction Stop
+        $f = New-Object Windows.Forms.Form
+        $f.Text = 'Tai phan mem - May tinh Tuan Duong'; $f.StartPosition = 'CenterScreen'; $f.FormBorderStyle = 'FixedDialog'; $f.MaximizeBox = $false
+        $f.Font = New-Object Drawing.Font('Segoe UI', 11); $f.ClientSize = New-Object Drawing.Size(720, (130 + 42 * $List.Count)); $f.TopMost = $true
+        $l = New-Object Windows.Forms.Label; $l.Text = 'Tich phan mem can cai (luon lay ban moi nhat tu trang chinh hang):'; $l.AutoSize = $true; $l.Location = New-Object Drawing.Point(20, 16); $f.Controls.Add($l)
+        $box = @(); $y = 50
+        foreach ($a in $List) {
+            $c = New-Object Windows.Forms.CheckBox; $c.Text = $a.Text; $c.Location = New-Object Drawing.Point(28, $y); $c.Size = New-Object Drawing.Size(670, 34); $f.Controls.Add($c); $box += $c; $y += 42
+        }
+        $x = 20
+        foreach ($b in @(@('Tai va cai dat', 'OK', 170), @('Chi tai ve Desktop', 'Yes', 180), @('Thoat', 'Cancel', 110))) {
+            $k = New-Object Windows.Forms.Button; $k.Text = $b[0]; $k.DialogResult = $b[1]; $k.Location = New-Object Drawing.Point($x, ($y + 16)); $k.Size = New-Object Drawing.Size($b[2], 40); $f.Controls.Add($k); $x += $b[2] + 14
+        }
+        $ans = "$($f.ShowDialog())"
+        $pick = @(for ($i = 0; $i -lt $List.Count; $i++) { if ($box[$i].Checked) { $List[$i].App } })
+        $f.Dispose()
+        $do = ''; if ($ans -eq 'OK') { $do = 'cai' } elseif ($ans -eq 'Yes') { $do = 'tai' }
+        return [pscustomobject]@{ Do = $do; Items = $pick }
+    } catch { Log "Khong mo duoc bang chon: $($_.Exception.Message)" 'Yellow'; return $null }
+}
+
+function Main {
+    Write-Host ''
+    Write-Host '=== TAI PHAN MEM - May tinh Tuan Duong ===' -ForegroundColor Cyan
+    if ([Environment]::OSVersion.Version.Build -lt 10240) { Log 'Chi ho tro Windows 10 va 11.' 'Red'; return }
+    $list = @(foreach ($a in $Apps) {
+        $v = Get-Installed $a; $t = $a.Name; if ($v) { $t += "  -  dang co $v" } else { $t += '  -  chua cai' }; if ($a.Note) { $t += "  ($($a.Note))" }
+        [pscustomobject]@{ App = $a; Text = $t }
+    })
+    $r = Show-Picker $list
+    if (-not $r) {
+        # Khong co cua so: chon bang so
+        for ($i = 0; $i -lt $list.Count; $i++) { Write-Host "  $($i + 1) = $($list[$i].Text)" }
+        Write-Host '  0 = Tat ca'
+        $s = "$(Read-Host 'Go so can chon, cach nhau dau phay (vd 1,3). Enter = thoat')"
+        $n = @([regex]::Matches($s, '\d+') | ForEach-Object { [int]$_.Value })
+        if ($n -contains 0) { $n = @(1..$list.Count) }
+        $pick = @(for ($i = 0; $i -lt $list.Count; $i++) { if ($n -contains ($i + 1)) { $list[$i].App } })
+        $do = ''; if ($pick.Count) { $do = 'cai'; if ("$(Read-Host 'Enter = tai va cai dat, T = chi tai ve Desktop')".Trim() -eq 'T') { $do = 'tai' } }
+        $r = [pscustomobject]@{ Do = $do; Items = $pick }
+    }
+    if (-not $r.Do) { Log 'Khong cai gi.'; return }
+    if (-not @($r.Items).Count) { Log 'Chua tich phan mem nao. Bam M de quay lai menu.' 'Yellow'; return }
+
+    $done = @()
+    try {
+        foreach ($a in $r.Items) {
+            Write-Host ''; Log "  $($a.Name)" 'White'
+            try {
+                if ($r.Do -eq 'tai') {
+                    $p = @(Get-App $a $Folder)[-1]
+                    if ($p) { $t = 'Da tai' } else { Start-Process $a.Page; Why 'khong tai tu dong duoc, da mo trang chinh hang de ban tai tay.'; $t = 'Chua tai duoc, da mo trang tai' }
+                } else { $t = @(Install-App $a)[-1]; if ($t -like 'Da cai*') { $v = Get-Installed $a; if ($v -and $v -ne 'da co') { $t += ", phien ban $v" } } }
+            } catch { $t = "Loi: $($_.Exception.Message)"; Log "     $t" 'Yellow' }
+            $c = 'Yellow'; if ($t -like 'Da *') { $c = 'Green' }
+            Write-Host "     => $t" -ForegroundColor $c
+            $done += [pscustomobject]@{ Name = $a.Name; Text = $t; Color = $c }
+        }
+    } finally { Remove-Item -LiteralPath $Work -Recurse -Force -ErrorAction SilentlyContinue }
+    Write-Host ''; Write-Host 'KET QUA:' -ForegroundColor Cyan
+    foreach ($x in $done) { Write-Host "  - $($x.Name): $($x.Text)" -ForegroundColor $x.Color }
+    if ($r.Do -eq 'tai' -and @($done | Where-Object { $_.Text -eq 'Da tai' }).Count) { Log "File nam trong: $Folder" 'Cyan'; Start-Process explorer.exe -ArgumentList "`"$Folder`"" }
+}
+
+function Wait-End {
+    # Tra ve noi dung lenh ban dau neu nguoi dung muon quay lai menu, rong neu tat cua so
+    while ($true) {
+        Write-Host ''
+        Write-Host '  M roi Enter = quay lai menu' -ForegroundColor Cyan
+        Write-Host '  Enter       = tat cua so' -ForegroundColor Cyan
+        $a = "$(Read-Host '  Chon')".Trim()
+        if (-not $a) { return '' }
+        if ($a -ne 'M') { continue }
+        try { return "$(Invoke-RestMethod "https://raw.githubusercontent.com/tuanduongpc-ui/onlyoffice-hienle/main/$env:TD_MENU.ps1" -TimeoutSec 60 -ErrorAction Stop)" }
+        catch { Write-Host '  Khong tai lai duoc menu. Kiem tra mang roi bam M lan nua.' -ForegroundColor Yellow }
+    }
+}
+
+try { Main } catch { Log "LOI: $($_.Exception.Message) (dong $($_.InvocationInfo.ScriptLineNumber))" 'Red' }
+$again = Wait-End
+if ($again) { Clear-Host; $again | Invoke-Expression } elseif ($Host.Name -eq 'ConsoleHost') { exit }
+}
