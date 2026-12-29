@@ -481,6 +481,7 @@ function Get-ExtraPackage([string]$Model) {
     try { $json = Invoke-RestMethod -Uri "https://raw.githubusercontent.com/tuanduongpc-ui/onlyoffice-hienle/main/lib/dell-bosung.json" -TimeoutSec 60 -ErrorAction Stop }
     catch { Log "Khong tai duoc danh sach bo sung: $($_.Exception.Message)" 'Yellow'; return }
     if ($json -is [string]) { $json = $json | ConvertFrom-Json }
+    $script:BoSung = $json
     # May da doi chieu voi trang Dell thi $x.Web ghi goi do danh cho Windows nao (rong = khong ro); chi lay dung cac goi trang Dell dang liet ke
     $key = "$family $($num[-1])"; $win = 'Windows 10'; if ($Build -ge 22000) { $win = 'Windows 11' }
     $web = @($json | Where-Object { $_.Web -and $null -ne $_.Web.$key -and ($_.Web.$key -eq '' -or $_.Web.$key -match $win) })
@@ -686,6 +687,40 @@ function Get-LinkTable($All, $Result) {
     return $html
 }
 
+function Get-WavesTable([string]$Model, $Devices) {
+    # Moi ban Waves MaxxAudio co tren trang Dell, de tu chon va tai tay
+    $e = { param($x) [Net.WebUtility]::HtmlEncode("$x") }
+    $json = $script:BoSung
+    if (-not $json) {
+        $json = Invoke-RestMethod -Uri "https://raw.githubusercontent.com/tuanduongpc-ui/onlyoffice-hienle/main/lib/dell-bosung.json" -TimeoutSec 60 -ErrorAction Stop
+        if ($json -is [string]) { $json = $json | ConvertFrom-Json }
+    }
+    $list = @($json | Where-Object { $_.Name -match 'Waves' -and $_.Path -match '^FOLDER\d+M/\d+/[\w.\-]+\.exe$' } | Sort-Object @{ E = { ConvertTo-Version $_.Version } }, Date -Descending)
+    if (-not $list.Count) { return '' }
+    $chip = @(foreach ($d in $Devices) {
+        $m = [regex]::Match(($d.Ids -join ' '), '(?:HDAUDIO|INTELAUDIO)\\FUNC_01&VEN_10EC&DEV_(\w{4})')
+        if ($m.Success) { "ALC$($m.Groups[1].Value.TrimStart('0')), driver $($d.Version)" }
+    } ) | Select-Object -Unique
+    # Cap chip + driver ghi trong file Readme kem bo suu tap Waves cua cua hang
+    $run = @{ '5.0.41.0' = 'ALC236 + 6.0.9780.1'; '4.0.53.0' = 'ALC236, ALC295 + 6.0.9780.1'; '2.0.54.0' = 'ALC236 + 6.0.9384.1' }
+    $num = @([regex]::Matches($Model, '(?<!\d)\d{4}(?!\d)') | ForEach-Object { $_.Value })
+    $html = "<h2 id='waves'>Tat ca ban Waves MaxxAudio cua Dell: $($list.Count) goi</h2><p>Dung khi bang chon khong co Waves cho may nay. Chon mot ban, bam ten de tai, tai xong mo file .exe de cai."
+    if ($chip) { $html += " <b>Chip am thanh may nay: $(& $e ($chip -join '; ')).</b>" }
+    $html += "</p><p>Cai driver Realtek cua Dell truoc, roi moi cai Waves. Ban khong ghi dong may nay thi Dell khong bao dam: bo cai co the tu choi, hoac cai duoc nhung mo len bao loi. Khi do go ra va thu ban khac.</p>`n"
+    $html += "<table><tr><th>Phien ban</th><th>Ngay</th><th>Dung luong</th><th>Windows</th><th>Dell ghi cho cac may</th><th>Chip + driver hop (theo file Readme)</th></tr>`n"
+    foreach ($p in $list) {
+        $fit = $false
+        $sys = @(foreach ($f in $p.Models.PSObject.Properties) {
+            if ($Model -match $f.Name -and $num.Count -and @($f.Value) -contains $num[-1] -and -not ($p.May -and $p.May."$($f.Name) $($num[-1])" -and $Model -notmatch $p.May."$($f.Name) $($num[-1])")) { $fit = $true }
+            "$($f.Name) $(@($f.Value | Sort-Object) -join ', ')"
+        }) -join '; '
+        $me = ''; if ($fit) { $me = " <b class='ok'>(co ghi may nay)</b>" }
+        $size = ''; if ($p.Size) { $size = "$([math]::Round($p.Size / 1MB)) MB" }
+        $html += "<tr><td><a style='white-space:nowrap' href='$(& $e "https://dl.dell.com/$($p.Path)")'>Waves $(& $e $p.Version)</a>$me<br><small>$(& $e $p.Id) - <a href='$(& $e "https://www.dell.com/support/home/en-us/drivers/driversdetails?driverid=$($p.Id)")'>trang Dell</a></small></td><td>$(& $e ([datetime]::ParseExact($p.Date, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture).ToString('dd/MM/yyyy')))</td><td>$size</td><td>$(& $e $p.Os)</td><td><small style='word-break:normal'>$(& $e $sys)</small></td><td>$(& $e $run[$p.Version])</td></tr>`n"
+    }
+    return $html + "</table>`n"
+}
+
 function Write-Report($Plan, $Result, $After, $Bios, $Cs, $Serial, $Apps, $Links) {
     $e = { param($x) [Net.WebUtility]::HtmlEncode("$x") }
     $rows = ''
@@ -712,7 +747,7 @@ function Write-Report($Plan, $Result, $After, $Bios, $Cs, $Serial, $Apps, $Links
 body{font:16px/1.5 'Segoe UI',sans-serif;max-width:1000px;margin:32px auto;padding:0 16px;color:#222}
 table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ddd;padding:10px;text-align:left;vertical-align:top}
 small{color:#666;word-break:break-all}.ok{color:#13773a}.bad{color:#b3261e}</style></head><body>
-<h1>Bao cao driver Dell</h1><p>May tinh Tuan Duong - $(Get-Date -Format 'dd/MM/yyyy HH:mm')</p>
+<h1>Bao cao driver Dell</h1><p>May tinh Tuan Duong - $(Get-Date -Format 'dd/MM/yyyy HH:mm') - <a href='#waves'>Tat ca ban Waves</a> - <a href='#tai'>Link tai driver</a></p>
 <p>May: $(& $e $Cs.Model)<br>Service Tag: $(& $e $Serial)<br>Windows build: $Build</p>$biosLine
 <table><tr><th>Thiet bi</th><th>Ket qua</th><th>Phien ban</th><th>Chi tiet</th></tr>
 $rows</table>
@@ -760,7 +795,7 @@ function Main {
             Log 'May dang co Dell Optimizer. Van chon Waves, nhung nen go Dell Optimizer (Settings > Apps): Dell dan khong dung chung hai phan mem nay.' 'Yellow'
         }
         $newApps  = @($apps | Where-Object { -not $_.Installed })
-        if (-not @($apps | Where-Object { $_.Package.Name -match 'Waves|Maxx' }).Count) { Log "Waves MaxxAudio: khong thay Dell co ban nao cho $($cs.Model)." 'White' }
+        if (-not @($apps | Where-Object { $_.Package.Name -match 'Waves|Maxx' }).Count) { Log "Waves MaxxAudio: khong thay Dell co ban nao cho $($cs.Model). Bao cao cuoi cung co link moi ban Waves de tu chon." 'White' }
         # Driver am thanh cua may (khong tinh dock)
         $audio    = @($plan | Where-Object { $_.Package.Category -match 'Audio' })
 
@@ -873,6 +908,7 @@ function Main {
         $done = @($script:Found | ForEach-Object { $_.Device.Id })
         $plan = @($plan | Where-Object { $done -notcontains $_.Device.Id }) + @($script:Found)
         $links = ''; try { $links = Get-LinkTable $list $result } catch { Log "Khong lap duoc danh sach link: $($_.Exception.Message)" 'Yellow' }
+        try { $links = (Get-WavesTable "$($cs.Model)" $after) + $links } catch { Log "Khong lap duoc bang Waves: $($_.Exception.Message)" 'Yellow' }
         Write-Report $plan $result $after $bios $cs $serial $apps $links
         $left = @($after | Where-Object { $_.Missing })
         Write-Host ''
