@@ -22,7 +22,8 @@ $Is64    = [Environment]::Is64BitOperatingSystem
 $Folder  = Join-Path ([Environment]::GetFolderPath('Desktop')) 'PhanMem-TuanDuong'
 $Work    = Join-Path $env:TEMP ('td_tool_' + [Guid]::NewGuid().ToString('N'))
 
-# Url: thu lan luot tu tren xuong. Ky: ten nguoi ky so du kien. Winget: du phong khi tai thang khong duoc.
+# Url: thu lan luot tu tren xuong. Tim: mau link can tim tren trang Page, dung khi hang khong co link ban moi nhat co dinh.
+# Ky: ten nguoi ky so du kien. Winget: du phong khi tai thang khong duoc.
 $Apps = @(
     [pscustomobject]@{ Name = 'Zalo'; File = 'ZaloSetup.exe'; Arg = '/S'; Ky = 'VNG|Zalo'; Reg = '^Zalo( |$)'; Winget = 'VNGCorp.Zalo'; Page = 'https://zalo.me/pc'
         Url = @('https://zalo.me/download/zalo-pc?utm=90000'); Note = '' }
@@ -32,6 +33,8 @@ $Apps = @(
         Url = @($(if ($Is64) { 'https://zoom.us/client/latest/ZoomInstallerFull.msi?archType=x64' } else { 'https://zoom.us/client/latest/ZoomInstallerFull.msi' })); Note = '' }
     [pscustomobject]@{ Name = 'TreeSize Free'; File = 'TreeSizeFreeSetup.exe'; Arg = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-'; Ky = 'JAM Software'; Reg = '^TreeSize Free'; Winget = 'JAMSoftware.TreeSize.Free'; Page = 'https://www.jam-software.com/treesize_free'
         Url = @($(if ($Is64) { 'https://downloads.jam-software.de/treesize_free/TreeSizeFreeSetup.exe' } else { 'https://downloads.jam-software.de/treesize_free/TreeSizeFreeSetup_x86.exe' })); Note = 'mien phi cho ca nhan, may cong ty can mua ban quyen' }
+    [pscustomobject]@{ Name = 'WinRAR'; File = 'WinRAR-Setup.exe'; Arg = '-s1'; Ky = 'win\.rar|RARLAB'; Reg = '^WinRAR'; Winget = 'RARLab.WinRAR'; Page = 'https://www.rarlab.com/download.htm'
+        Tim = $(if ($Is64) { '/rar/winrar-x64-(\d+)\.exe' } else { '' }); Url = @(); Note = 'dung thu 40 ngay, sau do can mua ban quyen' }
     [pscustomobject]@{ Name = 'Coc Coc'; File = 'CocCocSetup.exe'; Arg = '/silent /install'; Ky = 'Coc ?Coc|C\u1ED1c C\u1ED1c|C\u1ED0C C\u1ED0C'; Reg = '^(Coc ?Coc|C\u1ED1c C\u1ED1c|CocCoc)'; Winget = ''; Page = 'https://coccoc.com/download'
         Url = @($(if ($Is64) { 'https://files.coccoc.com/browser/x64/coccoc_standalone_vi.exe'; 'https://files2.coccoc.com/browser/x64/coccoc_vi_machine.exe'; 'https://files.coccoc.com/browser/x64/coccoc_standalone_en.exe' })); Note = '' }
 )
@@ -107,11 +110,22 @@ function Test-File($App, [string]$Path) {
     return ("$(Read-Host '     Van dung file nay? Go C roi Enter de dong y, Enter de bo qua')".Trim() -eq 'C')
 }
 
+function Find-Url($App) {
+    # Doc trang tai cua hang, lay link co so phien ban lon nhat
+    if (-not $App.Tim) { return }
+    try {
+        $html = "$((Invoke-WebRequest $App.Page -UseBasicParsing -UserAgent $Agent -TimeoutSec 30).Content)"
+        $m = @([regex]::Matches($html, $App.Tim) | Sort-Object { [int]$_.Groups[1].Value } -Descending)
+        if ($m.Count) { return "$((New-Object Uri (New-Object Uri $App.Page), $m[0].Value).AbsoluteUri)" }
+        Log '     Khong thay link bo cai tren trang cua hang.' 'Yellow'
+    } catch { Log "     Khong doc duoc trang cua hang: $($_.Exception.Message)" 'Yellow' }
+}
+
 function Get-App($App, [string]$Dir) {
     # Tra ve duong dan bo cai, rong neu khong tai duoc
     [void](New-Item -ItemType Directory -Path $Dir -Force)
     $path = Join-Path $Dir $App.File
-    foreach ($u in $App.Url) {
+    foreach ($u in @(@(Find-Url $App) + @($App.Url) | Where-Object { $_ })) {
         try { Save-File $u $path; if (Test-File $App $path) { return $path } }
         catch { Write-Host ''; $m = $_.Exception.Message; if ($_.Exception.InnerException) { $m = $_.Exception.InnerException.Message }; Log "     Tai loi: $m" 'Yellow' }
         Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
