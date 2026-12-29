@@ -308,8 +308,17 @@ function Get-AudioApp($Devices, $Packages) {
         # May dung chip Cirrus Logic khong ho tro MaxxAudio
         if ($kind -eq 'Maxx' -and $ids -match 'VEN_1013|Cirrus' -and $ids -notmatch 'VEN_10EC|MAN_025D|Realtek') { continue }
         $have = @($store | Where-Object { $_ -match $kind }).Count -gt 0 -or (Get-Marked $p.Id)
-        [pscustomobject]@{ Package = $p; Installed = $have }
+        [pscustomobject]@{ Package = $p; Installed = $have; Block = $false }
     }
+}
+
+function Test-Optimizer {
+    # Dell dan khong cai Waves chung voi Dell Optimizer (kbdoc 000183947)
+    foreach ($k in 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*') {
+        if (@(Get-ItemProperty -Path $k -ErrorAction SilentlyContinue | Where-Object { "$($_.DisplayName)" -match '^Dell ?Optimizer' }).Count) { return $true }
+    }
+    try { if (@(Get-AppxPackage -AllUsers -ErrorAction Stop | Where-Object { "$($_.Name)" -match 'DellOptimizer' }).Count) { return $true } } catch {}
+    return $false
 }
 
 function Get-StoreId([string]$Dir) {
@@ -585,7 +594,7 @@ function Set-Advice($List, $Devices, $Plan, $Apps, $Bios) {
         elseif ($plain.Count -and $p.Group -eq 'Audio' -and $p.Type -eq 'DRVR' -and $p.Name -notmatch 'USB' -and -not (Get-Marked $p.Id) -and -not $done.ContainsKey('am thanh') -and (-not $exact -or @($x | Where-Object { $plain -contains $_.Device.Id }).Count)) {
             $done['am thanh'] = 1; $p.Note = 'NEN CAI, audio dang dung driver chung cua Windows'; $p.Tick = $true
         }
-        elseif ($a.Count) { if ($a[0].Installed) { $p.Note = 'Da co' } else { $p.Note = 'Chua cai'; $p.Tick = $true } }
+        elseif ($a.Count) { if ($a[0].Installed) { $p.Note = 'Da co' } elseif ($a[0].Block) { $p.Note = 'Khong nen cai: may dung Dell Optimizer' } else { $p.Note = 'Chua cai'; $p.Tick = $true } }
         elseif ($old.Count) { $p.Note = "Co ban moi, dang dung $($old[0].Device.Version)" }
         elseif ($x.Count) { $p.Note = 'Da moi nhat' }
         elseif (Get-Marked $p.Id) { $p.Note = 'Da cai truoc do' }
@@ -688,8 +697,8 @@ function Write-Report($Plan, $Result, $After, $Bios, $Cs, $Serial, $Apps, $Links
         $rows += "<tr><td>$(& $e $x.Device.Name)<br><small>$(& $e $x.Package.Name)</small></td><td class='$cls'>$(& $e $r)<br><small>$(& $e (Get-Why $r))</small></td><td>Truoc: $(& $e $x.Device.Version)<br>Sau: $(& $e $n.Version)<br>Dell: $(& $e $x.NewVersion)</td><td><a href='$(& $e $x.Package.Info)'>Trang Dell</a></td></tr>`n"
     }
     foreach ($a in $Apps) {
-        $t = $Result[$a.Package.Id]; if (-not $t) { if ($a.Installed) { $t = 'Da co tren may' } else { $t = 'Chua cai' } }
-        $cls = 'ok'; if ($t -notmatch '^(Da cai|Da co)') { $cls = 'bad' }
+        $t = $Result[$a.Package.Id]; if (-not $t) { if ($a.Installed) { $t = 'Da co tren may' } elseif ($a.Block) { $t = 'Khong cai: may dung Dell Optimizer' } else { $t = 'Chua cai' } }
+        $cls = 'ok'; if ($t -notmatch '^(Da cai|Da co|Khong cai: may dung)') { $cls = 'bad' }
         $rows += "<tr><td>$(& $e $a.Package.Name)<br><small>Phan mem am thanh</small></td><td class='$cls'>$(& $e $t)<br><small>$(& $e (Get-Why $t))</small></td><td>Dell: $(& $e $a.Package.Version)</td><td><a href='$(& $e $a.Package.Info)'>Trang Dell</a></td></tr>`n"
     }
     $has = @{}; foreach ($x in $Plan) { $has[$x.Device.Id] = 1 }
@@ -746,7 +755,11 @@ function Main {
             $win = 'Windows 10'; if ($Build -ge 22000) { $win = 'Windows 11' }
             $apps = @(Get-AudioApp $devices @($extra | Where-Object { $_.Name -match 'Waves|Maxx' -and ($_.Os -eq '' -or $_.Os -match $win) }))
         }
-        $newApps  = @($apps | Where-Object { -not $_.Installed })
+        if (@($apps | Where-Object { $_.Package.Name -match 'Waves|Maxx' }).Count -and (Test-Optimizer)) {
+            foreach ($a in $apps) { if ($a.Package.Name -match 'Waves|Maxx') { $a.Block = $true } }
+            Log 'May dang dung Dell Optimizer: khong cai Waves, vi Dell dan khong dung chung hai phan mem nay.' 'Yellow'
+        }
+        $newApps  = @($apps | Where-Object { -not $_.Installed -and -not $_.Block })
         if (-not @($apps | Where-Object { $_.Package.Name -match 'Waves|Maxx' }).Count) { Log "Waves MaxxAudio: khong thay Dell co ban nao cho $($cs.Model)." 'White' }
         # Driver am thanh cua may (khong tinh dock)
         $audio    = @($plan | Where-Object { $_.Package.Category -match 'Audio' })
