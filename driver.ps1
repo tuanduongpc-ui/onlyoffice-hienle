@@ -48,7 +48,7 @@ $LogFile = Join-Path $Desktop "Driver-NhatKy-$Stamp.txt"
 $Report  = Join-Path $Desktop "Driver-BaoCao-$Stamp.html"
 $Work    = Join-Path $env:SystemRoot ('Temp\drv_' + [guid]::NewGuid().ToString('N'))
 $RawUrl = 'https://raw.githubusercontent.com/tuanduongpc-ui/onlyoffice-hienle/main'
-# Che do goi tu file khac: thieu (nhu muc 1, khong hien menu), bosung (chi bu tu Catalog, tru audio va touchpad), bosungwifi (nhu bosung, them Wi-Fi/Bluetooth moi nhat va phan mem audio), wifi, audio (chuyen sang hang truoc), audioapp, them (Wi-Fi + Bluetooth + audio). Rong = hien menu.
+# Che do goi tu file khac: thieu (nhu muc 1, khong hien menu), bosung (chi bu tu Catalog, tru audio va touchpad), bosungwifi (nhu bosung, them Wi-Fi/Bluetooth moi nhat va phan mem audio), wifi, realtek (goi HDA co Realtek HD Audio Manager), audio (chuyen sang hang truoc), audioapp, them (Wi-Fi + Bluetooth + audio). Rong = hien menu.
 $CheDo = "$env:TD_MODE"; $env:TD_MODE = $null
 $ChinhHang = ($CheDo -match '^bosung')      # audio va touchpad bat buoc lay cua hang
 $script:Next = ''; $script:Restored = $false
@@ -58,6 +58,27 @@ $MaAmThanh   = '^(HDAUDIO|INTELAUDIO)\\FUNC_01&VEN_(?!8086|10DE|1002|1AEC)|^(SND
 # Che do bosung (goi tu i/dell, i/hang): thiet bi audio va touchpad thi bo qua
 $MaTouchpad  = '^(ACPI|HID)\\(VEN_)?(DLL0|DELL&DEV_0|DELL0|DLL&DEV_0|SYN|ALP|ETD|ELAN|CRQ|CIRQ|GXTP|GDIX|MSFT0001|ASUE|ASUP|FTCS|PIXA)|PNP0C50|PNP0F[01]|UP:000D_U:0005'
 $MaTieng     = '^(HDAUDIO|INTELAUDIO|SNDW|SOUNDWIRE)\\|&CC_040[13]|&CC_0480|USB\\Class_01'
+# Goi Realtek HDA chung (FF00) co Realtek HD Audio Manager, lay tu trang hang main Huananzhi. Doi goi thi sua ca 5 dong duoi.
+$RealtekUrl = 'https://www.huananzhi.com/attach/Drive/X10X99-8DDrive/X10X99-8DAudio.rar'
+$RealtekCo  = 327223956
+$RealtekBan = '6.0.9239.1'
+# Ma chip (DEV_xxxx) co trong HDXRT.inf cua goi
+$RealtekMa  = '0210 0215 0221 0222 0225 0230 0231 0233 0234 0235 0236 0245 0255 0256 0257 0260 0262 0267 0268 0269 0270 0272 0273 0274 0275 0276 0280 0282 0283 0284 0285 0286 0287 0288 0289 0290 0292 0293 0294 0295 0296 0298 0299 0300 0302 0303 0383 0623 0660 0662 0663 0665 0667 0668 0670 0671 0672 0676 0680 0700 0701 0862 0867 0882 0883 0885 0887 0888 0889 0892 0897 0899 0900 0B00 1150 1168 1220'
+$RealtekBam = @{
+    'Setup.exe' = 'dd46cbe3528d1501ae7a8b193228b17404de621995d2d3a053ee85f47183495d'
+    'setup.inx' = '370b8c68167cb20895874a1cd02fda68188fd3e262bcd21ca14ce0b35fa2b0e0'
+    'setup.iss' = '10bcd432199a6c41b09313864099b04f0760796c5443d0fb048646cf5114ba59'
+    'setup.ini' = '949cc0cda8cf2742407d8f965d6f6b0d70c8cd515e796e9e879d13accb7046f4'
+    'ISSetup.dll' = '85f3f318619493e3a2e1bcdf52dadf3d08a8d6caa6932d2587d9e1c474c70426'
+    'layout.bin' = 'dad931992262795c6328fc6c12b98a52448ad5ca9b5cda0fd2bb621afbcd89c1'
+    'data1.cab' = '105fca57ce07c9e74b3fe57d5b0760912cfba67776c8a4487fa7ab693ce51ce5'
+    'data1.hdr' = '6702af30466bfb737ce56a85d22a372fb52069c21a43802f8a3713961ab9216b'
+    'data2.cab' = '8f46d8029447d31f1dfdd4ea236594a3fe2b04f6c90957e446776d3f0a90d20d'
+    'ChCfg.exe' = '292d1cbb545f4f8817e5d0c71fbcd77904907a333874174578c2c7ff3e1b0b5d'
+    'RtlExUpd.dll' = '8d773df98384ac94eb27a4621e76d9c6f9edfc8a9e4383c2ff40d3b782b20fbf'
+    'RtlUpd.exe' = '2c1fd97598d078fdee31d49f02ad1a355c98411305b27835871668b876ffe080'
+    'RtlUpd64.exe' = '9d082b2e09c740c91fd0a6d2581b9b2580377b2af9c2501ce123e95069c4bb9c'
+}
 $script:NeedReboot = $false
 # Driver touchpad khop ma SMBus cua chipset Intel/AMD (PCI\VEN_xxxx&DEV_xxxx&CC_0C05) cu the hon driver chipset,
 # nen Windows hay cai nham, vi du SMBus Intel thanh "ThinkPad UltraNav driver".
@@ -798,6 +819,142 @@ function Install-AudioApp {
     }
 }
 
+# ---------- Realtek HD Audio Manager (goi HDA kieu cu) ----------
+function Get-RealtekName([string]$Dev) {
+    # Mot so chip bao ma khac ten thuong mai
+    switch ($Dev) { '0899' { return 'ALC898' } '0900' { return 'ALC1150' } '0B00' { return 'ALC1200' } '1168' { return 'ALC1220' } }
+    return 'ALC' + $Dev.TrimStart('0')
+}
+
+function Get-RealtekCodec {
+    foreach ($d in @(Get-CimInstance Win32_PnPEntity -ErrorAction Stop)) {
+        if ([int]$d.ConfigManagerErrorCode -eq 45) { continue }
+        if ("$($d.PNPDeviceID)" -notmatch '^HDAUDIO\\FUNC_01&VEN_10EC&DEV_([0-9A-F]{4})') { continue }
+        $ma = $Matches[1].ToUpperInvariant()
+        [pscustomobject]@{ Name = (Get-RealtekName $ma); Dev = $ma; Id = $d.PNPDeviceID; HoTro = (($RealtekMa -split ' ') -contains $ma) }
+    }
+}
+
+function Get-RealtekManager {
+    foreach ($p in 'RtkNGUI64.exe', 'RAVCpl64.exe', 'RtkNGUI.exe', 'RtHDVCpl.exe') {
+        $f = Join-Path $env:ProgramFiles "Realtek\Audio\HDA\$p"
+        if (Test-Path -LiteralPath $f) { return $f }
+    }
+    return ''
+}
+
+function Test-RealtekPackage([string]$Dir) {
+    # Cac file bo cai se chay phai dung ma bam da khai bao; file driver do Windows kiem chu ky khi cai
+    foreach ($n in $RealtekBam.Keys) {
+        $f = Join-Path $Dir $n
+        if (-not (Test-Path -LiteralPath $f)) { Log "     Goi thieu file $n" 'Yellow'; return $false }
+        if ((Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash -ne $RealtekBam[$n]) { Log "     Ma bam khong khop: $n" 'Yellow'; return $false }
+    }
+    return $true
+}
+
+function Get-RealtekPackage {
+    # Tra ve thu muc chua Setup.exe, rong neu loi
+    $zip = Join-Path $Work 'realtek.zip'      # may chu dat ten .rar nhung noi dung la ZIP
+    $size = { if (Test-Path -LiteralPath $zip) { (Get-Item -LiteralPath $zip).Length } else { 0 } }
+    Log "  Dang tai goi Realtek HDA ($([int]($RealtekCo / 1MB)) MB), may chu o Trung Quoc nen co the cham..."
+    $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
+    if (Test-Path -LiteralPath $curl) {
+        for ($i = 1; $i -le 5 -and (& $size) -lt $RealtekCo; $i++) {
+            if ($i -gt 1) { Log "     Mang ngat, tai tiep lan $i..."; Start-Sleep -Seconds 3 }
+            & $curl --fail --location --proto '=https' --proto-redir '=https' --connect-timeout 30 --speed-limit 1000 --speed-time 60 --progress-bar -C - -o $zip $RealtekUrl | Out-Null
+        }
+    } else { (New-Object Net.WebClient).DownloadFile($RealtekUrl, $zip) }
+    if ((& $size) -ne $RealtekCo) {
+        Log '     Tai chua du, hoac hang da doi goi.' 'Yellow'
+        Log '     Giai thich: thu lai sau. Neu van vay, goi tren trang hang da thay doi, can cap nhat lai cong cu.' 'Cyan'
+        return ''
+    }
+    Log '  Dang giai nen...'
+    $dir = Join-Path $Work 'rtk'
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory($zip, $dir)
+    Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+    $setup = @(Get-ChildItem -LiteralPath $dir -Recurse -Filter Setup.exe)[0]
+    if (-not $setup) { Log '     Goi khong co Setup.exe.' 'Yellow'; return '' }
+    if (-not (Test-RealtekPackage $setup.DirectoryName)) { Log '     Giai thich: file tai ve khac ban da kiem tra, nen khong cai.' 'Cyan'; return '' }
+    return $setup.DirectoryName
+}
+
+function Remove-RealtekUad {
+    # Driver UAD doi moi luon duoc Windows uu tien hon goi HDA, nen phai go truoc
+    $inf = @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction SilentlyContinue | Where-Object {
+        "$($_.InfName)" -match '^oem\d+\.inf$' -and "$($_.DriverProviderName)" -match 'Realtek' -and
+        "$($_.DeviceID)" -match '^(HDAUDIO\\FUNC_01&VEN_10EC|SWC\\VEN_10EC&(AID|HID|SID)_)' } | Sort-Object { "$($_.DeviceID)" -like 'HDAUDIO*' } | ForEach-Object { $_.InfName } | Select-Object -Unique)
+    foreach ($n in $inf) {
+        Log "     Go driver UAD $n"
+        $out = (& pnputil.exe /delete-driver $n /uninstall /force | Out-String).Trim()
+        try { Add-Content -LiteralPath $LogFile -Value $out -Encoding UTF8 } catch {}
+    }
+}
+
+function Install-RealtekHda($Codec) {
+    # Tra ve ket qua de ghi bao cao
+    $free = 0; try { $free = (Get-PSDrive -Name $env:SystemDrive.TrimEnd(':') -ErrorAction Stop).Free } catch {}
+    if ($free -and $free -lt 3GB) { Log '  O he thong con duoi 3 GB, khong du de giai nen.' 'Yellow'; return 'O dia khong du cho trong' }
+    $dir = Get-RealtekPackage
+    if (-not $dir) { return 'Khong tai duoc goi hop le, driver cu giu nguyen' }
+    if (-not $script:Restored) { $script:Restored = $true; New-RestorePoint }
+    $uad = [bool](Get-Service RtkAudioUniversalService -ErrorAction SilentlyContinue)
+    if ($uad) { Remove-RealtekUad }
+    Log '  Dang cai, co the mat vai phut, man hinh va loa co the chop tat...'
+    $kq = Join-Path $Work 'rtk-setup.log'
+    $p = Start-Process -FilePath (Join-Path $dir 'Setup.exe') -WorkingDirectory $dir -ArgumentList @('/s', "/f2`"$kq`"") -PassThru
+    if (-not $p.WaitForExit(900000)) {
+        Log '     Bo cai chay qua 15 phut, da dung lai.' 'Yellow'
+        try { $p.Kill() } catch {}
+    }
+    $ma = ''; try { $ma = [regex]::Match([IO.File]::ReadAllText($kq), 'ResultCode=(-?\d+)').Groups[1].Value } catch {}
+    Log "     Ma ket qua cua bo cai: $ma"
+    $script:NeedReboot = $true
+    & pnputil.exe /scan-devices | Out-Null
+    Start-Sleep -Seconds 5
+    $now = Get-DriverInfo $Codec.Id; $mgr = Get-RealtekManager
+    if ($now.Version -eq $RealtekBan -and $mgr) { Log "     => DA CAI: driver $($now.Text), co Realtek HD Audio Manager" 'Green'; return 'Da cai driver va Realtek HD Audio Manager' }
+    if ($mgr) { Log "     => Da cai trinh quan ly, driver dang la $($now.Text). Khoi dong lai may roi kiem tra lai." 'Yellow'; return 'Can khoi dong lai de hoan tat' }
+    Log '     => Chua thay trinh quan ly.' 'Yellow'
+    Log '        Giai thich: neu may co ban Realtek cu, bo cai go ban cu truoc roi cai tiep sau khi khoi dong lai. Khoi dong lai, neu van chua co thi chay lai muc 5. Can quay ve driver moi thi chon muc 4.' 'Cyan'
+    return 'Chua xong, khoi dong lai roi chay lai muc 5'
+}
+
+function Invoke-Realtek($Cs, $Bios) {
+    # Muc 5: tra ve $false neu chip khong dung duoc goi HDA (noi goi se chuyen sang driver doi moi)
+    Log 'Goi Realtek HDA kem Realtek HD Audio Manager' 'Cyan'
+    $c = @(Get-RealtekCodec)
+    if ($c.Count -eq 0) { Log '  Khong thay chip Realtek HDA. ALC4080/ALC4082 (noi qua USB) va chip noi qua Intel DSP khong dung duoc Realtek HD Audio Manager.' 'Yellow'; return $false }
+    $x = @(@($c | Where-Object { $_.HoTro }) + $c)[0]
+    $cur = Get-DriverInfo $x.Id
+    Log "  Chip: $($x.Name) (DEV_$($x.Dev))" 'White'
+    Log "  Driver dang dung: $($cur.Text)"
+    if (-not $x.HoTro -or $env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { Log '  Goi HDA khong co driver cho may nay.' 'Yellow'; return $false }
+    if (Test-OemAudio) { Log '  May co am thanh rieng cua hang (MaxxAudio, Dolby...). Goi chung se lam mat cac hieu ung do nen khong cai.' 'Yellow'; return $true }
+    if ($cur.Version -eq $RealtekBan -and (Get-RealtekManager)) { Log '  May da co dung ban nay va Realtek HD Audio Manager.' 'Green'; return $true }
+    Write-Host ''
+    Write-Host "  Se cai driver Realtek $RealtekBan (09/2021) kem Realtek HD Audio Manager, thay driver audio dang co."
+    Write-Host '  Day la ban cu hon driver UAD. Chi nen dung khi can trinh quan ly kieu cu; may dang chay tot thi khong can.'
+    & choice.exe /C YN /N /M '  Y = cai, N = bo qua: '
+    if ($LASTEXITCODE -ne 1) { Log '  Da bo qua.'; return $true }
+    $res = "$(Install-RealtekHda $x)"
+    $now = Get-DriverInfo $x.Id
+    $e = { param($v) [Net.WebUtility]::HtmlEncode("$v") }
+    $cls = 'bad'; if ($res -like 'Da cai*') { $cls = 'ok' }
+    Save-Report ('<h2>Realtek HD Audio Manager</h2>' + (Get-ReportTable "<tr><td>$(& $e $x.Name)<br><small>$(& $e $x.Id)</small></td><td class='$cls'>$(& $e $res)</td><td>Truoc: $(& $e $cur.Text)<br>Sau: $(& $e $now.Text)</td></tr>" 'Phien ban')) $Cs $Bios
+    Write-Host ''
+    Log "KET QUA: $res"
+    if ($script:NeedReboot) {
+        Log 'Can KHOI DONG LAI may.' 'Yellow'
+        Log 'Luu y: Windows Update co the tu cai lai driver UAD moi va lam mat Realtek HD Audio Manager.' 'Yellow'
+    }
+    Log "Bao cao: $Report"
+    Start-Process $Report
+    return $true
+}
+
 function Invoke-Extra([bool]$Wireless, [bool]$Audio, [bool]$Deep) {
     # Tra ve HTML bao cao cho phan Wi-Fi, Bluetooth va audio
     if ($Wireless) {
@@ -1029,6 +1186,11 @@ function Main {
     $oem = Get-OemInfo "$($cs.Manufacturer) $($bb.Manufacturer)"
     Log "May: $($cs.Manufacturer) $($cs.Model) | Windows build $Build | $env:PROCESSOR_ARCHITECTURE"
 
+    if ($CheDo -eq 'realtek') {
+        [void](New-Item -ItemType Directory -Path $Work -Force)
+        try { if (-not (Invoke-Realtek $cs $bios)) { Log 'Chuyen sang driver doi moi va Realtek Audio Console: chay irm https://tuanduongpc.com/i/audio | iex' 'Cyan' } } finally { Remove-Item -LiteralPath $Work -Recurse -Force -ErrorAction SilentlyContinue }
+        return
+    }
     if ($CheDo -match '^(wifi|audio|audioapp|them)$') {
         if ($CheDo -eq 'audio') {
             $script:Next = Get-AudioMaker $cs $bb
@@ -1055,7 +1217,8 @@ function Main {
     Write-Host '  2 = Nhu muc 1 + cap nhat cac driver dang co (Microsoft Update Catalog)'
     Write-Host '  3 = Chi cap nhat Wi-Fi va Bluetooth moi nhat'
     Write-Host '  4 = Chi cai driver audio cua hang va phan mem quan ly audio (MaxxAudio, Realtek, Dolby...)'
-    & choice.exe /C 1234 /N /T 15 /D 1 /M '  Chon 1, 2, 3 hoac 4: '
+    Write-Host '  5 = Realtek HD Audio Manager kieu cu (goi HDA dung chung cho hau het chip ALC)'
+    & choice.exe /C 12345 /N /T 15 /D 1 /M '  Chon 1, 2, 3, 4 hoac 5: '
     $mode = $LASTEXITCODE
     }
     $all = ($mode -eq 2)
@@ -1065,6 +1228,10 @@ function Main {
     try {
         if ($mode -eq 3) { Invoke-ExtraOnly $cs $bios $true $false; return }
         if ($mode -eq 4) { Invoke-ExtraOnly $cs $bios $false $true; return }
+        if ($mode -eq 5) {
+            if (-not (Invoke-Realtek $cs $bios)) { Log '  Chon muc 4 de cai driver doi moi va Realtek Audio Console.' 'Cyan' }
+            return
+        }
 
         # Ban chay bang lenh irm khong co file .bat nen khong co thu muc di kem
         $local = $null

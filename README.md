@@ -34,7 +34,7 @@ Tự tải và cài ONLYOFFICE bản mới nhất (nếu máy chưa có), cài b
 irm https://tuanduongpc.com/i/driver | iex
 ```
 
-Quét thiết bị thiếu driver, tải song song từ Microsoft Update Catalog (tra theo Hardware ID, kiểm tra mã băm), Windows Update chỉ chạy khi vẫn còn thiếu. Phần còn thiếu có liên kết hãng trong báo cáo trên Desktop. Sau đó tự cập nhật Wi-Fi, Bluetooth lên bản mới nhất hợp với máy và cài phần mềm quản lý audio. Menu: **1** như trên, **2** thêm cập nhật các driver đang có, **3** chỉ Wi-Fi và Bluetooth, **4** chỉ audio.
+Quét thiết bị thiếu driver, tải song song từ Microsoft Update Catalog (tra theo Hardware ID, kiểm tra mã băm), Windows Update chỉ chạy khi vẫn còn thiếu. Phần còn thiếu có liên kết hãng trong báo cáo trên Desktop. Sau đó tự cập nhật Wi-Fi, Bluetooth lên bản mới nhất hợp với máy và cài phần mềm quản lý audio. Menu: **1** như trên, **2** thêm cập nhật các driver đang có, **3** chỉ Wi-Fi và Bluetooth, **4** chỉ audio, **5** Realtek HD Audio Manager kiểu cũ.
 
 Máy chưa có mạng: chép [TuDongCapNhatDriver.bat](TuDongCapNhatDriver.bat) và thư mục `Drivers` (driver đã giải nén) vào USB, đặt cạnh nhau rồi chạy file `.bat`.
 
@@ -45,6 +45,14 @@ irm https://tuanduongpc.com/i/audio | iex
 ```
 
 Dell, Lenovo, ASUS: lấy driver audio từ hãng. Hãng khác: Windows Update rồi Catalog. Sau đó cài đúng ứng dụng mà driver của máy khai báo, từ Microsoft Store. Máy không có công nghệ đó thì không cài.
+
+## Realtek HD Audio Manager kiểu cũ
+
+```powershell
+irm https://tuanduongpc.com/i/realtek | iex
+```
+
+Tự nhận chip Realtek theo mã `DEV_xxxx`, tải gói HDA chung 6.0.9239.1 (312 MB, từ trang Huananzhi), kiểm tra mã băm bộ cài, gỡ driver UAD nếu có rồi cài driver kèm Realtek HD Audio Manager. Luôn hỏi trước khi cài. Không dùng được cho ALC4080/ALC4082 và máy có âm thanh riêng của hãng (MaxxAudio, Dolby…). Windows Update có thể tự cài lại bản UAD.
 
 ## Cập nhật Wi-Fi và Bluetooth mới nhất
 
