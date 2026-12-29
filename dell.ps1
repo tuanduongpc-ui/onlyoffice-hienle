@@ -442,7 +442,7 @@ function Install-Package($P, [switch]$Force) {
 $MaTouchpad  = '^(ACPI|HID)\\(VEN_)?(DLL0|DELL&DEV_0|DELL0|DLL&DEV_0|SYN|ALP|ETD|ELAN|CRQ|CIRQ|GXTP|GDIX|MSFT0001)|PNP0C50|PNP0F[01]|UP:000D_U:0005'
 $MaTieng     = '^(HDAUDIO|INTELAUDIO|SNDW|SOUNDWIRE)\\|&CC_040[13]|&CC_0480|USB\\Class_01'
 $MaCodec     = '^(HDAUDIO|INTELAUDIO)\\FUNC_01&VEN_(?!8086|10DE|1002|1AEC)|^(SNDW|SOUNDWIRE)\\'     # chip am thanh cua may, khong tinh am thanh HDMI
-$NhomKhac = 'Khac (may dang thieu)'      # driver ngoai 6 nhom, chi hien khi may dang thieu dung driver do
+$NhomKhac = 'Khac (ControlVault, van tay...)'      # driver ngoai 6 nhom, chi hien khi may dang thieu dung driver do; rieng ControlVault luon hien
 
 function Test-DellOnly($Dev) {
     # Audio va touchpad bat buoc dung driver Dell; thiet bi khac Dell khong co thi duoc lay tu Microsoft Catalog
@@ -521,6 +521,22 @@ function Get-DellList($Catalog, $Plan, $Apps, $Extra) {
         if (-not $seen.ContainsKey($k)) { $seen[$k] = $_.Id; $true }
         else { $keep.ContainsKey($_.Id) -or ($site.ContainsKey($_.Id) -and $count[$k] -gt 1 -and -not $keep.ContainsKey($seen[$k])) }
     } | Sort-Object Group, Name, @{ E = 'Date'; Descending = $true }
+}
+
+function Show-Check($List) {
+    # Bang kiem cac loai driver chinh: loai nao co goi cho may nay, loai nao Dell khong dang
+    $kinds = [ordered]@{
+        'Intel Chipset' = 'Intel.*Chipset'; 'ST Free Fall' = 'STMicro.*Free ?Fall'; 'Intel Management Engine' = 'Management Engine'
+        'Intel Graphics' = 'Intel.*Graphics.*Driver'; 'NVIDIA Graphics' = 'NVIDIA.*Driver'; 'Dell Touchpad' = 'Touchpad Driver'
+        'Realtek Card Reader' = 'Realtek.*Card Reader'; 'Realtek Audio' = 'Realtek.*(High Definition|HD) Audio|Realtek Audio'; 'Waves Audio' = 'Waves|MaxxAudio'
+        'Intel PPM' = 'PPM Provisioning'; 'Intel Dynamic Tuning' = 'Dynamic (Tuning|Platform)'; 'Intel Thunderbolt' = 'Thunderbolt.*Driver'
+        'Intel Integrated Sensor' = 'Integrated Sensor'; 'Card Reader khac' = '^(?!.*Realtek).*Card Reader'; 'Intel Serial IO' = 'Serial.?IO'
+        'Dell ControlVault' = 'ControlVault'; 'Intel HID Event Filter' = 'HID Event'
+    }
+    $no = @(); $yes = 0
+    foreach ($k in $kinds.Keys) { if (@($List | Where-Object { $_.Fit -and $_.Name -match $kinds[$k] }).Count) { $yes++ } else { $no += $k } }
+    Log "Kiem $($kinds.Count) loai driver chinh: co $yes loai trong bang chon." 'White'
+    if ($no.Count) { Log "  Khong thay trong danh sach Dell cho may va Windows nay: $($no -join ', ')"; Log '  (binh thuong neu may khong co linh kien do, vd. khong co card NVIDIA, Thunderbolt, o cung HDD)' }
 }
 
 function Set-Advice($List, $Devices, $Plan, $Apps, $Bios) {
@@ -747,10 +763,11 @@ function Main {
 
         $mode = 3
         if ($Only -ne 'audio') { $script:Extra = '' }
-        $list = @(); try { $list = @(Get-DellList $catalog $plan $apps $extra); Set-Advice $list $devices $plan $apps $bios; $list = @($list | Where-Object { $_.Group -ne $NhomKhac -or $_.Tick }) } catch { Log "Khong lap duoc danh sach goi: $($_.Exception.Message)" 'Yellow' }
+        $list = @(); try { $list = @(Get-DellList $catalog $plan $apps $extra); Set-Advice $list $devices $plan $apps $bios; $list = @($list | Where-Object { $_.Group -ne $NhomKhac -or $_.Tick -or $_.Name -match 'ControlVault' }) } catch { Log "Khong lap duoc danh sach goi: $($_.Exception.Message)" 'Yellow' }
         $page = 'https://www.dell.com/support/home/'; if ($serial -match '^[A-Za-z0-9]{5,7}$') { $page = "https://www.dell.com/support/home/en-us/product-support/servicetag/$serial/drivers" }
         $box = $null
         if ($Only -ne 'audio' -and $list.Count) {
+            Show-Check $list
             Log "Mo bang chon $($list.Count) goi Dell. Tich goi can cai roi bam Cai dat..." 'Cyan'
             $box = @(Show-Picker $list "Driver Dell - $($cs.Model) - $serial" $page)[-1]
         }
