@@ -298,7 +298,7 @@ function Get-AudioApp($Devices, $Packages) {
     $store = @()
     try { $store = @(Get-AppxPackage -AllUsers -ErrorAction Stop | ForEach-Object { "$($_.Name)" }) } catch { try { $store = @(Get-AppxPackage | ForEach-Object { "$($_.Name)" }) } catch {} }
     $seen = @{}
-    foreach ($p in @($Packages | Where-Object { $_.Type -eq 'APAC' -and $_.Sha256 -match '^[0-9A-Fa-f]{64}$' -and $_.Path -match '\.exe$' } | Sort-Object Fit, Date -Descending)) {
+    foreach ($p in @($Packages | Where-Object { $_.Type -eq 'APAC' -and ($_.Web -or $_.Sha256 -match '^[0-9A-Fa-f]{64}$') -and $_.Path -match '\.exe$' } | Sort-Object Fit, Date -Descending)) {
         $kind = ''
         foreach ($k in 'Maxx', 'Waves', 'Dolby', 'Realtek', 'Cirrus', 'Nahimic') { if ($p.Name -match $k) { $kind = $k; break } }
         if ($kind -eq 'Waves') { $kind = 'Maxx' }
@@ -747,6 +747,7 @@ function Main {
             $apps = @(Get-AudioApp $devices @($extra | Where-Object { $_.Name -match 'Waves|Maxx' -and ($_.Os -eq '' -or $_.Os -match $win) }))
         }
         $newApps  = @($apps | Where-Object { -not $_.Installed })
+        if (-not @($apps | Where-Object { $_.Package.Name -match 'Waves|Maxx' }).Count) { Log "Waves MaxxAudio: khong thay Dell co ban nao cho $($cs.Model)." 'White' }
         # Driver am thanh cua may (khong tinh dock)
         $audio    = @($plan | Where-Object { $_.Package.Category -match 'Audio' })
 
