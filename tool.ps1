@@ -75,9 +75,9 @@ function Why([string]$Text) { Write-Host "        Giai thich: $Text" -Foreground
 function Get-Installed($App) {
     # Phien ban dang co tren may, rong neu chua cai
     if ($App.Kho) {
-        $x = Join-Path (Join-Path $env:ProgramFiles $App.Thu) $App.Exe
-        if (-not (Test-Path -LiteralPath $x)) { return '' }
-        $v = "$((Get-Item -LiteralPath $x).VersionInfo.FileVersion)".Trim(); if ($v) { return $v } else { return 'da co' }
+        $x = @(Get-ChildItem -LiteralPath (Join-Path $env:ProgramFiles $App.Thu) -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $App.Exe })[0]
+        if (-not $x) { return '' }
+        $v = "$($x.VersionInfo.FileVersion)".Trim(); if ($v) { return $v } else { return 'da co' }
     }
     foreach ($k in 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*') {
         foreach ($x in @(Get-ItemProperty $k -ErrorAction SilentlyContinue)) {
@@ -176,6 +176,13 @@ function Get-App($App, [string]$Dir) {
 function Install-App($App) {
     if ($App.Kho) {
         $dir = @(Get-ZipApp $App $env:ProgramFiles)[-1]
+        if (-not $dir -and (Get-Command winget.exe -ErrorAction SilentlyContinue)) {
+            Log '     Thu lai bang winget cua Microsoft...'
+            $to = Join-Path $env:ProgramFiles $App.Thu
+            & winget.exe install --id $App.Id -e --source winget --silent --location $to --accept-package-agreements --accept-source-agreements | Out-Host
+            $x = @(Get-ChildItem -LiteralPath $to -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $App.Exe })[0]
+            if ($x) { $dir = $x.DirectoryName }
+        }
         if (-not $dir) { Start-Process $App.Page; Why 'khong tai tu dong duoc, da mo trang chinh hang de ban tai tay.'; return 'Chua cai, da mo trang tai' }
         $exe = Join-Path $dir $App.Exe; $icon = ''
         try {
