@@ -188,10 +188,16 @@ function Get-Tweak {
         ,@('HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config', 'DODownloadMode', 'DWord', 0)
         ,@('HKLM\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization', 'DODownloadMode', 'DWord', 0)) }
     [pscustomobject]@{ Ten = 'Khong tu ngu (Sleep)'; Tich = $true; Tz = ''; Reg = @(); Pin = @(,@('238c9fa8-0aad-41ed-83f4-97be242c8f20', '29f6c1db-86da-48c5-9fdb-f2b67b1f44da', 0, 0)) }
-    [pscustomobject]@{ Ten = 'Pin laptop: bao yeu o 25%, tu ngu dong (Hibernate) khi pin yeu'; Tich = $true; Tz = ''; Reg = @(); Pin = @(
+    [pscustomobject]@{ Ten = 'Pin laptop: bao yeu o 25%, tu ngu dong (Hibernate) khi pin yeu'; Tich = $true; Cu = $true; Tz = ''; Reg = @(); Pin = @(
         ,@($Bat, '8183ba9a-e910-48da-8769-14ae6dc1170a', 25, 25)
         ,@($Bat, '9a66d8d7-4ff7-4ef9-b5a2-5a326ca2a469', 20, 20)
         ,@($Bat, 'd8742dcb-3e6a-4b3c-b3fe-374623cdcf06', 0, 2)
+        ,@($Bat, '637ea02f-bbcb-4015-8e2c-a1c7b9c0b546', 0, 2)) }
+    # Tich ca hai muc pin thi muc nay thang. Giu: da bat thi lan sau tich san. Pin 5% thi ngu dong de khong mat bai
+    [pscustomobject]@{ Ten = 'Pin laptop: tu ngu (Sleep) khi pin con 23%, thay cho muc Hibernate o tren'; Tich = $false; Cu = $true; Giu = $true; Tz = ''; Reg = @(); Pin = @(
+        ,@($Bat, '8183ba9a-e910-48da-8769-14ae6dc1170a', 23, 23)
+        ,@($Bat, '9a66d8d7-4ff7-4ef9-b5a2-5a326ca2a469', 5, 5)
+        ,@($Bat, 'd8742dcb-3e6a-4b3c-b3fe-374623cdcf06', 0, 1)
         ,@($Bat, '637ea02f-bbcb-4015-8e2c-a1c7b9c0b546', 0, 2)) }
     [pscustomobject]@{ Ten = 'Gap may hoac bam nut nguon = tat may han (nho luu bai truoc khi gap)'; Tich = $true; Tz = ''; Reg = @(); Pin = @(
         ,@($Btn, '5ca83367-6e45-459f-a27b-476b1d01c936', 3, 3)
@@ -219,6 +225,17 @@ function Test-Tweak($T) {
     return [bool]($T.Tz -or @($T.Reg).Count -or $seen)
 }
 
+function Stop-OldSleep {
+    # File Sleep.exe cu tao tac vu MTTD_Task: 5 phut kiem tra pin mot lan va danh thuc may dang ngu. Tat di, Hoan tac se bat lai
+    try {
+        $k = Get-ScheduledTask -TaskName 'MTTD_Task' -ErrorAction SilentlyContinue
+        if (-not $k -or "$($k.State)" -eq 'Disabled' -or "$(@($k.Actions)[0].Arguments)" -notmatch 'sleep\.vbs') { return }
+        [void](Disable-ScheduledTask -TaskName 'MTTD_Task' -ErrorAction Stop)
+        Add-Undo ([pscustomobject]@{ T = 'S'; P = 'MTTD_Task'; N = ''; H = $true; K = ''; V = $null; New = @() })
+        Log '     Da tat tac vu Sleep.exe cu (MTTD_Task) vi no danh thuc may 5 phut mot lan.'
+    } catch { Log "     Khong tat duoc tac vu Sleep.exe cu: $($_.Exception.Message)" 'Yellow' }
+}
+
 function Set-Item1($T) {
     # Tra ve so gia tri khong ghi duoc
     $bad = 0
@@ -228,6 +245,7 @@ function Set-Item1($T) {
     }
     foreach ($r in $T.Reg) { try { Set-Tweak $r[0] $r[1] $r[2] $r[3] } catch { $bad++; Log "     Khong ghi duoc $($r[0])\$($r[1])" 'Yellow'; Why 'Windows hoac phan mem diet virus bao ve muc nay, hoac may cong ty dang quan ly.' } }
     foreach ($p in $T.Pin) { Set-Power $p[0] $p[1] $p[2] $p[3] }
+    if ($T.Cu) { Stop-OldSleep }
     return $bad
 }
 
@@ -246,6 +264,7 @@ function Undo-All {
         try {
             if ($x.T -eq 'Z') { & tzutil.exe /s $x.V | Out-Null }
             elseif ($x.T -eq 'P') { & powercfg.exe /setacvalueindex SCHEME_CURRENT $x.P $x.N @($x.V)[0] | Out-Null; & powercfg.exe /setdcvalueindex SCHEME_CURRENT $x.P $x.N @($x.V)[1] | Out-Null }
+            elseif ($x.T -eq 'S') { [void](Enable-ScheduledTask -TaskName $x.P -ErrorAction Stop) }
             elseif ($x.H) { Write-Reg $x.P $x.N $x.K $x.V }
             else { Remove-Reg $x.P $x.N; foreach ($k in @($x.New)) { if ($k -and -not (Remove-EmptyKey $k)) { break } } }
         } catch { $bad = @($x) + $bad; Log "  Khong tra lai duoc $($x.P)\$($x.N): $($_.Exception.Message)" 'Yellow' }
@@ -307,7 +326,7 @@ function Main {
     $list = @(foreach ($t in @(Get-Tweak)) {
         $on = $false; try { $on = Test-Tweak $t } catch {}
         $s = $t.Ten; if ($on) { $s += '  -  da co' }
-        [pscustomobject]@{ Tweak = $t; Text = $s; Tick = $t.Tich }
+        [pscustomobject]@{ Tweak = $t; Text = $s; Tick = [bool]($t.Tich -or ($on -and $t.Giu)) }
     })
     $r = Show-Picker $list ($script:Undo.Count -gt 0)
     if (-not $r) {
@@ -322,6 +341,8 @@ function Main {
     if ($r.Do -eq 'undo') { Undo-All; return }
     if (-not $r.Do) { Log 'Khong thay doi gi.'; return }
     if (-not @($r.Items).Count) { Log 'Chua tich muc nao. Bam M de quay lai menu.' 'Yellow'; return }
+
+    if (@($r.Items | Where-Object { $_.Giu }).Count) { $r.Items = @($r.Items | Where-Object { $_.Giu -or -not $_.Cu }) }      # hai muc pin trai nhau: chi lam muc Sleep
 
     Write-Host ''
     $err = 0
