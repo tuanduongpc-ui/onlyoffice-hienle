@@ -40,14 +40,12 @@ Lệnh này mở **menu chính**. Gõ số rồi Enter, mỗi mục chạy trong
 |---|---|---|
 | 1 | Cấu hình Windows Update | `irm https://tuanduongpc.com/i/update \| iex` |
 | 2 | Driver chính hãng (Dell, HP, Lenovo…) | `irm https://tuanduongpc.com/i/hang \| iex` |
-| 3 | Driver còn thiếu, rồi Wi-Fi, Bluetooth, phần mềm audio | (chỉ có trong menu) |
-| 4 | Chỉ audio | `irm https://tuanduongpc.com/i/audio \| iex` |
-| 5 | Chỉ Wi-Fi và Bluetooth | `irm https://tuanduongpc.com/i/wifi \| iex` |
-| 6 | Tinh chỉnh Windows 10/11 | `irm https://tuanduongpc.com/i/tinhchinh \| iex` |
-| 7 | Cài phần mềm, gồm ONLYOFFICE | `irm https://tuanduongpc.com/i/tool \| iex` |
-| 8 | Như mục 3, cập nhật thêm cả driver đang có | (chỉ có trong menu) |
+| 3 | Driver thiếu + cập nhật driver đang có + Wi-Fi, Bluetooth + audio | (chỉ có trong menu) |
+| 4 | Chỉ Wi-Fi và Bluetooth | `irm https://tuanduongpc.com/i/wifi \| iex` |
+| 5 | Tinh chỉnh Windows 10/11 | `irm https://tuanduongpc.com/i/tinhchinh \| iex` |
+| 6 | Cài phần mềm, gồm ONLYOFFICE | `irm https://tuanduongpc.com/i/tool \| iex` |
 
-Mục 3: quét thiết bị thiếu driver, tải song song từ Microsoft Update Catalog (tra theo Hardware ID, kiểm tra mã băm), Windows Update chỉ chạy khi vẫn còn thiếu. Phần còn thiếu có liên kết hãng trong báo cáo trên Desktop.
+Mục 3: quét thiết bị thiếu driver, tải song song từ Microsoft Update Catalog (tra theo Hardware ID, kiểm tra mã băm), Windows Update chỉ chạy khi vẫn còn thiếu. Phần còn thiếu có liên kết hãng trong báo cáo trên Desktop. Cuối cùng cài driver và phần mềm audio (Dell, Lenovo, ASUS lấy bản của hãng).
 
 Máy chưa có mạng: chép [TuDongCapNhatDriver.bat](TuDongCapNhatDriver.bat) và thư mục `Drivers` (driver đã giải nén) vào USB, đặt cạnh nhau rồi chạy file `.bat`.
 
