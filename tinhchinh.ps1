@@ -188,16 +188,11 @@ function Get-Tweak {
         ,@('HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config', 'DODownloadMode', 'DWord', 0)
         ,@('HKLM\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization', 'DODownloadMode', 'DWord', 0)) }
     [pscustomobject]@{ Ten = 'Khong tu ngu (Sleep)'; Tich = $true; Tz = ''; Reg = @(); Pin = @(,@('238c9fa8-0aad-41ed-83f4-97be242c8f20', '29f6c1db-86da-48c5-9fdb-f2b67b1f44da', 0, 0)) }
-    [pscustomobject]@{ Ten = 'Pin laptop: bao yeu o 25%, tu ngu dong (Hibernate) khi pin yeu'; Tich = $true; Cu = $true; Tz = ''; Reg = @(); Pin = @(
-        ,@($Bat, '8183ba9a-e910-48da-8769-14ae6dc1170a', 25, 25)
+    # Windows doi khi bo qua muc pin yeu (vd. dang mo toan man hinh), nen co them lich tu kiem tra: xem Install-PinTask
+    [pscustomobject]@{ Ten = 'Pin laptop: con 23% la tu ngu dong (Hibernate), ke ca dang full screen'; Tich = $true; Cu = $true; Tz = ''; Reg = @(); Pin = @(
+        ,@($Bat, '8183ba9a-e910-48da-8769-14ae6dc1170a', 23, 23)
         ,@($Bat, '9a66d8d7-4ff7-4ef9-b5a2-5a326ca2a469', 20, 20)
         ,@($Bat, 'd8742dcb-3e6a-4b3c-b3fe-374623cdcf06', 0, 2)
-        ,@($Bat, '637ea02f-bbcb-4015-8e2c-a1c7b9c0b546', 0, 2)) }
-    # Tich ca hai muc pin thi muc nay thang. Giu: da bat thi lan sau tich san. Pin 5% thi ngu dong de khong mat bai
-    [pscustomobject]@{ Ten = 'Pin laptop: tu ngu (Sleep) khi pin con 23%, thay cho muc Hibernate o tren'; Tich = $false; Cu = $true; Giu = $true; Tz = ''; Reg = @(); Pin = @(
-        ,@($Bat, '8183ba9a-e910-48da-8769-14ae6dc1170a', 23, 23)
-        ,@($Bat, '9a66d8d7-4ff7-4ef9-b5a2-5a326ca2a469', 5, 5)
-        ,@($Bat, 'd8742dcb-3e6a-4b3c-b3fe-374623cdcf06', 0, 1)
         ,@($Bat, '637ea02f-bbcb-4015-8e2c-a1c7b9c0b546', 0, 2)) }
     [pscustomobject]@{ Ten = 'Gap may hoac bam nut nguon = tat may han (nho luu bai truoc khi gap)'; Tich = $true; Tz = ''; Reg = @(); Pin = @(
         ,@($Btn, '5ca83367-6e45-459f-a27b-476b1d01c936', 3, 3)
@@ -216,10 +211,51 @@ function Get-Tweak {
         ,@('HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System', 'EnableLUA', 'DWord', 0)) }
 }
 
+$PinTask = 'TuanDuong - Giu pin tren 20'
+function Test-Pin { try { return [bool]@(Get-CimInstance Win32_Battery -ErrorAction Stop).Count } catch { return $false } }
+
+function Install-PinTask {
+    # 3 phut kiem tra mot lan bang tai khoan SYSTEM: khong hien cua so nen khong lam van khoi full screen, khong danh thuc may dang ngu.
+    # Dung phan tram pin chung cua ca may, vi may hai vien pin co the het mot vien truoc
+    if (-not (Test-Pin)) { return $true }      # may ban
+    try {
+        $h = Read-Reg 'HKLM\SYSTEM\CurrentControlSet\Control\Power' 'HibernateEnabled'
+        if ($h -and [int]$h.Value -eq 0) {
+            & powercfg.exe /hibernate on | Out-Null
+            if ($LASTEXITCODE) { Log '     Khong bat duoc ngu dong (Hibernate).' 'Yellow'; Why 'may khong ho tro ngu dong, hoac o C het cho trong.'; return $false }
+            Add-Undo ([pscustomobject]@{ T = 'N'; P = 'Hibernate'; N = ''; H = $true; K = ''; V = $null; New = @() })
+        }
+        $new = -not (Get-ScheduledTask -TaskName $PinTask -ErrorAction SilentlyContinue)
+        $run = "Add-Type -AssemblyName System.Windows.Forms; `$p = [Windows.Forms.SystemInformation]::PowerStatus; if (`$p.PowerLineStatus -eq 'Offline' -and [math]::Round(100 * `$p.BatteryLifePercent) -le 23) { & `$env:SystemRoot\System32\shutdown.exe /h }"
+        $xml = @"
+<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>May tinh Tuan Duong: dang dung pin va con 23% tro xuong thi ngu dong</Description></RegistrationInfo>
+  <Triggers><TimeTrigger><Repetition><Interval>PT3M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition><StartBoundary>2025-01-01T00:00:00</StartBoundary><Enabled>true</Enabled></TimeTrigger></Triggers>
+  <Principals><Principal id="Author"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <StartWhenAvailable>false</StartWhenAvailable>
+    <WakeToRun>false</WakeToRun>
+    <ExecutionTimeLimit>PT2M</ExecutionTimeLimit>
+    <Priority>7</Priority>
+  </Settings>
+  <Actions Context="Author"><Exec><Command>$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe</Command><Arguments>$([Security.SecurityElement]::Escape("-NoProfile -NonInteractive -WindowStyle Hidden -Command `"$run`""))</Arguments></Exec></Actions>
+</Task>
+"@
+        [void](Register-ScheduledTask -TaskName $PinTask -Xml $xml -Force -ErrorAction Stop)
+        if ($new) { Add-Undo ([pscustomobject]@{ T = 'X'; P = $PinTask; N = ''; H = $true; K = ''; V = $null; New = @() }) }
+        return $true
+    } catch { Log "     Khong tao duoc lich kiem tra pin: $($_.Exception.Message)" 'Yellow'; return $false }
+}
+
 function Test-Tweak($T) {
     # Muc nay da ap dung day du tren may chua
     if ($T.Tz -and "$([TimeZoneInfo]::Local.Id)" -ne $T.Tz) { return $false }
     foreach ($r in $T.Reg) { if (-not (Test-Same (Read-Reg $r[0] $r[1]) $r[2] $r[3])) { return $false } }
+    if ($T.Cu -and (Test-Pin) -and -not (Get-ScheduledTask -TaskName $PinTask -ErrorAction SilentlyContinue)) { return $false }
     $seen = 0
     foreach ($p in $T.Pin) { $o = Get-Power $p[0] $p[1]; if ($o) { $seen++; if ($o[0] -ne $p[2] -or $o[1] -ne $p[3]) { return $false } } }
     return [bool]($T.Tz -or @($T.Reg).Count -or $seen)
@@ -245,7 +281,7 @@ function Set-Item1($T) {
     }
     foreach ($r in $T.Reg) { try { Set-Tweak $r[0] $r[1] $r[2] $r[3] } catch { $bad++; Log "     Khong ghi duoc $($r[0])\$($r[1])" 'Yellow'; Why 'Windows hoac phan mem diet virus bao ve muc nay, hoac may cong ty dang quan ly.' } }
     foreach ($p in $T.Pin) { Set-Power $p[0] $p[1] $p[2] $p[3] }
-    if ($T.Cu) { Stop-OldSleep }
+    if ($T.Cu) { Stop-OldSleep; if (-not (Install-PinTask)) { $bad++ } }
     return $bad
 }
 
@@ -265,6 +301,8 @@ function Undo-All {
             if ($x.T -eq 'Z') { & tzutil.exe /s $x.V | Out-Null }
             elseif ($x.T -eq 'P') { & powercfg.exe /setacvalueindex SCHEME_CURRENT $x.P $x.N @($x.V)[0] | Out-Null; & powercfg.exe /setdcvalueindex SCHEME_CURRENT $x.P $x.N @($x.V)[1] | Out-Null }
             elseif ($x.T -eq 'S') { [void](Enable-ScheduledTask -TaskName $x.P -ErrorAction Stop) }
+            elseif ($x.T -eq 'X') { if (Get-ScheduledTask -TaskName $x.P -ErrorAction SilentlyContinue) { Unregister-ScheduledTask -TaskName $x.P -Confirm:$false -ErrorAction Stop } }
+            elseif ($x.T -eq 'N') { & powercfg.exe /hibernate off | Out-Null }
             elseif ($x.H) { Write-Reg $x.P $x.N $x.K $x.V }
             else { Remove-Reg $x.P $x.N; foreach ($k in @($x.New)) { if ($k -and -not (Remove-EmptyKey $k)) { break } } }
         } catch { $bad = @($x) + $bad; Log "  Khong tra lai duoc $($x.P)\$($x.N): $($_.Exception.Message)" 'Yellow' }
@@ -326,7 +364,7 @@ function Main {
     $list = @(foreach ($t in @(Get-Tweak)) {
         $on = $false; try { $on = Test-Tweak $t } catch {}
         $s = $t.Ten; if ($on) { $s += '  -  da co' }
-        [pscustomobject]@{ Tweak = $t; Text = $s; Tick = [bool]($t.Tich -or ($on -and $t.Giu)) }
+        [pscustomobject]@{ Tweak = $t; Text = $s; Tick = $t.Tich }
     })
     $r = Show-Picker $list ($script:Undo.Count -gt 0)
     if (-not $r) {
@@ -341,8 +379,6 @@ function Main {
     if ($r.Do -eq 'undo') { Undo-All; return }
     if (-not $r.Do) { Log 'Khong thay doi gi.'; return }
     if (-not @($r.Items).Count) { Log 'Chua tich muc nao. Bam M de quay lai menu.' 'Yellow'; return }
-
-    if (@($r.Items | Where-Object { $_.Giu }).Count) { $r.Items = @($r.Items | Where-Object { $_.Giu -or -not $_.Cu }) }      # hai muc pin trai nhau: chi lam muc Sleep
 
     Write-Host ''
     $err = 0

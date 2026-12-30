@@ -104,7 +104,7 @@ EVKey được đặt trong `C:\Program Files\EvKey`, có biểu tượng ngoài
 irm https://tuanduongpc.com/i/tinhchinh | iex
 ```
 
-Laptop có hai lựa chọn khi pin yếu: ngủ đông (Hibernate) ở 25%, hoặc ngủ (Sleep) ở 23%. Cả hai dùng thiết lập pin có sẵn của Windows, không cần file chạy ngầm. Tích cả hai thì áp dụng Sleep.
+Laptop đang dùng pin và còn 23% thì tự ngủ đông (Hibernate). Ngoài thiết lập pin của Windows còn có lịch tự kiểm tra 3 phút một lần, để máy vẫn ngủ đông khi đang mở toàn màn hình.
 
 Hoặc bấm nút **Tinh chỉnh Windows** trong `i/tool`. Tích mục cần dùng rồi chọn **Áp dụng**. Giá trị cũ được lưu lại, chọn **Hoàn tác tất cả** để trả về như trước. Các mục ghi CẨN THẬN hoặc KHÔNG NÊN không được tích sẵn.
 
