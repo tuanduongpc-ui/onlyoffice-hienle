@@ -22,6 +22,9 @@ $Is64    = [Environment]::Is64BitOperatingSystem
 $Folder  = Join-Path ([Environment]::GetFolderPath('Desktop')) 'PhanMem-TuanDuong'
 $Work    = Join-Path $env:TEMP ('td_tool_' + [Guid]::NewGuid().ToString('N'))
 
+$EvExe = 'EVKey32.exe'; if ($Is64) { $EvExe = 'EVKey64.exe' }
+if ("$((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' -ErrorAction SilentlyContinue).PROCESSOR_ARCHITECTURE)" -eq 'ARM64') { $EvExe = 'EVKeyArm64.exe' }
+
 # Url: thu lan luot tu tren xuong. Tim: mau link can tim tren trang Page, dung khi hang khong co link ban moi nhat co dinh.
 # Ky: ten nguoi ky so du kien. Winget: du phong khi tai thang khong duoc.
 $Apps = @(
@@ -37,6 +40,11 @@ $Apps = @(
         Tim = $(if ($Is64) { '/rar/winrar-x64-(\d+)\.exe' } else { '' }); Url = @(); Note = 'dung thu 40 ngay, sau do can mua ban quyen' }
     [pscustomobject]@{ Name = 'Coc Coc'; File = 'CocCocSetup.exe'; Arg = '/silent /install'; Ky = 'Coc ?Coc|C\u1ED1c C\u1ED1c|C\u1ED0C C\u1ED0C'; Reg = '^(Coc ?Coc|C\u1ED1c C\u1ED1c|CocCoc)'; Winget = ''; Page = 'https://coccoc.com/download'
         Url = @($(if ($Is64) { 'https://files.coccoc.com/browser/x64/coccoc_standalone_vi.exe'; 'https://files2.coccoc.com/browser/x64/coccoc_vi_machine.exe'; 'https://files.coccoc.com/browser/x64/coccoc_standalone_en.exe' })); Note = '' }
+    [pscustomobject]@{ Name = 'UltraViewer'; File = 'UltraViewer_setup_vi.exe'; Arg = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-'; Ky = 'DUC ?FABULOUS|ULTRALAB|UltraViewer'; Reg = '^UltraViewer'; Winget = 'DucFabulous.UltraViewer'; Page = 'https://www.ultraviewer.net/vi/download.html'
+        Tim = 'https://dl2\.ultraviewer\.net/UltraViewer_setup_(\d+(?:\.\d+){1,2})_vi\.exe'; Url = @('https://www.ultraviewer.net/vi/UltraViewer_setup_6.6_vi.exe'); Note = 'dieu khien may tu xa' }
+    # Van: dau van tay chung chi cua tac gia (chung chi tu tao nen Windows khong tu tin). Link nay luon la ban moi nhat
+    [pscustomobject]@{ Name = 'EVKey'; File = 'EVKey.zip'; Van = 'C4E3FD8A564EECAC05A551EB5E06D6703A12E233'; Ky = 'LamQuangMinh'; Thu = 'EvKey'; Exe = $EvExe; Page = 'https://evkeyvn.com/'
+        Url = 'https://github.com/lamquangminh/EVKey/releases/download/Release/EVKey.zip'; Note = 'bo go tieng Viet, chay cung Windows bang quyen admin' }
     # Kho: goi zip chay khong can cai; link va ma SHA-256 ban moi nhat lay tu kho winget cua Microsoft, Url / Sha la ban du phong
     [pscustomobject]@{ Name = 'Update Time'; File = 'UpdateTime.zip'; Kho = 'manifests/s/sordum/UpdateTime'; Id = 'sordum.UpdateTime'; Host = 'www.sordum.org'
         Thu = 'UpdateTime'; Exe = $(if ($Is64) { 'UpdateTime_x64.exe' } else { 'UpdateTime.exe' }); Page = 'https://www.sordum.org/downloads/?st-update-time'
@@ -91,7 +99,7 @@ function Get-Installed($App) {
         $x = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v3.5' -ErrorAction SilentlyContinue
         if ($x -and $x.Install -eq 1) { return "$($x.Version)" } else { return '' }
     }
-    if ($App.Kho) {
+    if ($App.Kho -or $App.Van) {
         $x = @(Get-ChildItem -LiteralPath (Join-Path $env:ProgramFiles $App.Thu) -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $App.Exe })[0]
         if (-not $x) { return '' }
         $v = "$($x.VersionInfo.FileVersion)".Trim(); if ($v) { return $v } else { return 'da co' }
@@ -141,34 +149,50 @@ function Find-Url($App) {
     if (-not $App.Tim) { return }
     try {
         $html = "$((Invoke-WebRequest $App.Page -UseBasicParsing -UserAgent $Agent -TimeoutSec 30).Content)"
-        $m = @([regex]::Matches($html, $App.Tim) | Sort-Object { [int]$_.Groups[1].Value } -Descending)
+        $m = @([regex]::Matches($html, $App.Tim) | Sort-Object { [version]('0.' + $_.Groups[1].Value) } -Descending)
         if ($m.Count) { return "$((New-Object Uri (New-Object Uri $App.Page), $m[0].Value).AbsoluteUri)" }
         Log '     Khong thay link bo cai tren trang cua hang.' 'Yellow'
     } catch { Log "     Khong doc duoc trang cua hang: $($_.Exception.Message)" 'Yellow' }
 }
 
+function Test-Van($App, [string]$Dir) {
+    # Moi file chay phai con nguyen chu ky va dung chung chi cua tac gia. Chung chi tu tao: Windows bao UnknownError / NotTrusted, file bi sua bao HashMismatch
+    $la = ''
+    foreach ($f in @(Get-ChildItem -LiteralPath $Dir -Recurse -File | Where-Object { $_.Extension -in '.exe', '.dll' })) {
+        $s = Get-AuthenticodeSignature -LiteralPath $f.FullName
+        if ("$($s.Status)" -notin 'Valid', 'UnknownError', 'NotTrusted' -or -not $s.SignerCertificate) {
+            Log "     $($f.Name): chu ky so khong hop le ($($s.Status)), khong dung goi nay." 'Red'; Why 'file tai bi loi hoac da bi sua. Thu tai lai, neu van bao vay thi khong cai.'; return $false
+        }
+        if ("$($s.SignerCertificate.Thumbprint)" -ne $App.Van) { $la = "$($s.SignerCertificate.Subject)" }
+    }
+    if (-not $la) { Log "     Chu ky so dung cua tac gia: $($App.Ky)"; return $true }
+    Log "     File ky bang chung chi khac voi ban tool da biet: $la" 'Yellow'; Why 'tac gia co the vua doi chung chi, nhung cung co the la file gia. Chua chac thi bo qua.'
+    return ("$(Read-Host '     Van dung goi nay? Go C roi Enter de dong y, Enter de bo qua')".Trim() -eq 'C')
+}
+
 function Get-ZipApp($App, [string]$Dir) {
     # Tai goi zip, doi chieu ma SHA-256, giai nen. Tra ve thu muc chua chuong trinh, rong neu khong duoc
     $url = $App.Url; $sha = $App.Sha
-    try {
+    if ($App.Kho) { try {
         $v = @(Invoke-RestMethod "https://api.github.com/repos/microsoft/winget-pkgs/contents/$($App.Kho)" -TimeoutSec 20 -ErrorAction Stop | ForEach-Object { $_ } | Where-Object { "$($_.name)" -match '^\d+(\.\d+)+$' } | Sort-Object { [version]$_.name } -Descending)[0].name
         if ($v) {
             $y = "$((Invoke-WebRequest "https://raw.githubusercontent.com/microsoft/winget-pkgs/master/$($App.Kho)/$v/$($App.Id).installer.yaml" -UseBasicParsing -TimeoutSec 20 -ErrorAction Stop).Content)"
             $u = [regex]::Match($y, 'InstallerUrl:\s*(\S+)').Groups[1].Value; $h = [regex]::Match($y, 'InstallerSha256:\s*([0-9A-Fa-f]{64})').Groups[1].Value
             if ($h -and $u -match ('^https://' + [regex]::Escape($App.Host) + '/')) { $url = $u; $sha = $h; Log "     Ban moi nhat: $v" }
         }
-    } catch { Log '     Khong hoi duoc ban moi nhat, dung ban da ghi san trong tool.' }
+    } catch { Log '     Khong hoi duoc ban moi nhat, dung ban da ghi san trong tool.' } }
     [void](New-Item -ItemType Directory -Path $Dir -Force); [void](New-Item -ItemType Directory -Path $Work -Force)
     $zip = Join-Path $Work $App.File; $tmp = Join-Path $Work ($App.Thu + '_zip')
     try { Save-File $url $zip } catch { Write-Host ''; $m = $_.Exception.Message; if ($_.Exception.InnerException) { $m = $_.Exception.InnerException.Message }; Log "     Tai loi: $m" 'Yellow'; return '' }
-    if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $sha) {
+    if ($App.Kho -and (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $sha) {
         Log '     File tai ve khong khop ma SHA-256, khong dung.' 'Yellow'; Why 'trang cua hang chan tai tu dong, hoac hang vua ra ban moi hon ma kho cua Microsoft chua cap nhat.'
         Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue; return ''
     }
-    Log '     Ma SHA-256 khop voi kho cua Microsoft.'
+    if ($App.Kho) { Log '     Ma SHA-256 khop voi kho cua Microsoft.' }
     Expand-Archive -LiteralPath $zip -DestinationPath $tmp -Force
     $exe = @(Get-ChildItem -LiteralPath $tmp -Recurse -File | Where-Object { $_.Name -eq $App.Exe })[0]
     if (-not $exe) { Log "     Khong thay $($App.Exe) trong goi." 'Yellow'; Why 'hang da doi ten file ben trong goi.'; return '' }
+    if ($App.Van -and -not (Test-Van $App $exe.DirectoryName)) { return '' }
     $to = Join-Path $Dir $App.Thu; [void](New-Item -ItemType Directory -Path $to -Force)
     foreach ($f in @(Get-ChildItem -LiteralPath $exe.DirectoryName)) {
         if ($f.Extension -eq '.ini' -and (Test-Path -LiteralPath (Join-Path $to $f.Name))) { continue }   # giu cai dat cu
@@ -179,7 +203,7 @@ function Get-ZipApp($App, [string]$Dir) {
 
 function Get-App($App, [string]$Dir) {
     # Tra ve duong dan bo cai, rong neu khong tai duoc
-    if ($App.Kho) { return (Get-ZipApp $App $Dir) }
+    if ($App.Kho -or $App.Van) { return (Get-ZipApp $App $Dir) }
     [void](New-Item -ItemType Directory -Path $Dir -Force)
     $path = Join-Path $Dir $App.File
     foreach ($u in @(@(Find-Url $App) + @($App.Url) | Where-Object { $_ })) {
@@ -284,7 +308,65 @@ function Install-Net35($App) {
     return "Cai khong thanh cong (ma $code)"
 }
 
+function Set-Ini([string]$File, [string]$Section, [string]$Key, [string]$Value) {
+    # Ham cua Windows: chi sua dung khoa do, giu nguyen phan con lai va kieu chu cua file
+    if (-not ('TuanDuong.Ini' -as [type])) { Add-Type -Namespace TuanDuong -Name Ini -MemberDefinition '[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern bool WritePrivateProfileString(string s, string k, string v, string f);' }
+    if (-not [TuanDuong.Ini]::WritePrivateProfileString($Section, $Key, $Value, $File)) { throw "Khong ghi duoc $File" }
+}
+
+function Install-EVKey($App) {
+    $cu = ''
+    foreach ($p in @(Get-Process EVKey64, EVKey32, EVKeyArm64 -ErrorAction SilentlyContinue)) { Log '     Dong EVKey dang chay.'; $cu = "$($p.Path)"; Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; [void]$p.WaitForExit(5000) }
+    $dir = @(Get-ZipApp $App $env:ProgramFiles)[-1]
+    if (-not $dir) { if ($cu) { Start-Process $cu }; Start-Process $App.Page; Why 'chua tai duoc EVKey, da mo trang chinh hang de ban tai tay.'; return 'Chua cai, da mo trang tai' }
+    $exe = Join-Path $dir $App.Exe; $thieu = @()
+
+    # Bieu tuong ngoai Desktop. Bit 0x20 o byte 21 cua file .lnk = Run as administrator
+    try {
+        $lnk = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'EVKey.lnk'
+        $k = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk); $k.TargetPath = $exe; $k.WorkingDirectory = $dir; $k.Save()
+        $b = [IO.File]::ReadAllBytes($lnk); $b[21] = $b[21] -bor 0x20; [IO.File]::WriteAllBytes($lnk, $b)
+    } catch { Log "     Khong tao duoc bieu tuong: $($_.Exception.Message)" 'Yellow'; $thieu += 'bieu tuong Desktop' }
+
+    # Bat hai o 'Khoi dong cung Windows' va 'Khoi dong bang quyen Admin' trong cai dat EVKey
+    try { foreach ($n in 'AutoStart', 'RAdmin') { Set-Ini (Join-Path $dir 'setting.ini') 'setting' $n '1' } }
+    catch { Log "     Khong ghi duoc cai dat EVKey: $($_.Exception.Message)" 'Yellow'; $thieu += 'cai dat EVKey' }
+
+    # Muc khoi dong cu tro toi EVKey o thu muc khac se lam chay hai ban
+    foreach ($r in 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run', 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run') {
+        $x = Get-ItemProperty $r -ErrorAction SilentlyContinue
+        if ($x) { foreach ($v in @($x.PSObject.Properties | Where-Object { "$($_.Value)" -match '\\EVKey(64|32|Arm64)?\.exe' })) { Remove-ItemProperty $r -Name $v.Name -ErrorAction SilentlyContinue; Log "     Da go muc khoi dong EVKey cu: $($v.Value)" } }
+    }
+
+    # Tac vu cung ten voi tac vu EVKey tu tao, nen tat / bat trong EVKey van dung. Chay cho moi tai khoan dang nhap, khong hoi Yes / No
+    $xml = @"
+<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <Triggers><LogonTrigger><Enabled>true</Enabled></LogonTrigger></Triggers>
+  <Principals><Principal id="Author"><GroupId>S-1-5-32-545</GroupId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <IdleSettings><StopOnIdleEnd>false</StopOnIdleEnd><RestartOnIdle>false</RestartOnIdle></IdleSettings>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Priority>5</Priority>
+  </Settings>
+  <Actions Context="Author"><Exec><Command>"$([Security.SecurityElement]::Escape($exe))"</Command><Arguments>-ft -sl</Arguments></Exec></Actions>
+</Task>
+"@
+    try { [void](Register-ScheduledTask -TaskName 'EVKey - Vietnamese Keyboard' -Xml $xml -Force -ErrorAction Stop) }
+    catch { Log "     Khong tao duoc tac vu khoi dong: $($_.Exception.Message)" 'Yellow'; $thieu += 'khoi dong cung Windows' }
+
+    if (@(Get-Process UniKeyNT, UniKey -ErrorAction SilentlyContinue).Count) { Log '     UniKey dang chay cung luc.' 'Yellow'; Why 'hai bo go chay cung luc se go sai dau. Tat UniKey va bo tich khoi dong cung Windows trong UniKey.' }
+    Start-Process $exe -WorkingDirectory $dir
+    if ($thieu.Count) { return "Cai chua du, con thieu: $($thieu -join ', ')" }
+    return 'Da cai, da mo EVKey bang quyen admin, co bieu tuong Desktop va tu chay cung Windows'
+}
+
 function Install-App($App) {
+    if ($App.Van) { return (Install-EVKey $App) }
     if ($App.Net35) { return (Install-Net35 $App) }
     if ($App.Lenh) {
         if ($App.Can -and -not (Get-Installed $App)) { Why 'may chua co ONLYOFFICE. Tich muc ONLYOFFICE (cai moi), muc do da gom ca phan tinh chinh.'; return 'Chua lam: may chua co ONLYOFFICE' }

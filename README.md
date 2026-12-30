@@ -88,13 +88,15 @@ Tự nhận hãng máy, kể cả máy lắp ráp (xem theo bo mạch chủ). C�
 
 Cài xong, lệnh này tự lấy tiếp driver còn thiếu từ Microsoft Update Catalog; riêng driver audio và touchpad chỉ dùng bản của hãng. Máy Lenovo, ASUS, MSI, Gigabyte, Acer và HP phổ thông còn được cập nhật Wi-Fi, Bluetooth và phần mềm audio từ Microsoft Store. Không tự cập nhật BIOS. `lib/LSUClient-1.8.2.zip` là module [LSUClient](https://github.com/jantari/LSUClient) của jantari, giấy phép MIT.
 
-## Tải phần mềm thông dụng (Zalo, Chrome, Zoom, TreeSize Free, WinRAR, Cốc Cốc, Update Time, .NET 3.5, ONLYOFFICE)
+## Tải phần mềm thông dụng (Zalo, Chrome, Zoom, TreeSize Free, WinRAR, Cốc Cốc, UltraViewer, EVKey, Update Time, .NET 3.5, ONLYOFFICE)
 
 ```powershell
 irm https://tuanduongpc.com/i/tool | iex
 ```
 
 Tích phần mềm cần dùng rồi chọn **Tải và cài đặt** hoặc **Chỉ tải về Desktop**. Công cụ lấy bản mới nhất từ trang chính hãng và chỉ cài khi file có chữ ký số hợp lệ. TreeSize Free miễn phí cho cá nhân, dùng trong công ty cần mua bản quyền. WinRAR là bản dùng thử, hết hạn cần mua bản quyền.
+
+EVKey được đặt trong `C:\Program Files\EvKey`, có biểu tượng ngoài Desktop và tự chạy cùng Windows bằng quyền admin. Chứng chỉ ký số của EVKey do tác giả tự tạo, nên công cụ đối chiếu dấu vân tay chứng chỉ trước khi cài.
 
 ## Tinh chỉnh Windows 10/11 sau khi cài
 
