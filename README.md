@@ -85,6 +85,14 @@ irm https://tuanduongpc.com/i/tool | iex
 
 Tích phần mềm cần dùng rồi chọn **Tải và cài đặt** hoặc **Chỉ tải về Desktop**. Công cụ lấy bản mới nhất từ trang chính hãng và chỉ cài khi file có chữ ký số hợp lệ. TreeSize Free miễn phí cho cá nhân, dùng trong công ty cần mua bản quyền. WinRAR là bản dùng thử, hết hạn cần mua bản quyền.
 
+## Tinh chỉnh Windows 10/11 sau khi cài
+
+```powershell
+irm https://tuanduongpc.com/i/tinhchinh | iex
+```
+
+Hoặc bấm nút **Tinh chỉnh Windows** trong `i/tool`. Tích mục cần dùng rồi chọn **Áp dụng**. Giá trị cũ được lưu lại, chọn **Hoàn tác tất cả** để trả về như trước. Các mục ghi CẨN THẬN hoặc KHÔNG NÊN không được tích sẵn.
+
 ## Cấu hình Windows Update: chỉ driver và Microsoft Store
 
 ```powershell

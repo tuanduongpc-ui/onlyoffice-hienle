@@ -237,13 +237,13 @@ function Show-Picker($List) {
             $c = New-Object Windows.Forms.CheckBox; $c.Text = $a.Text; $c.Location = New-Object Drawing.Point(28, $y); $c.Size = New-Object Drawing.Size(670, 34); $f.Controls.Add($c); $box += $c; $y += 42
         }
         $x = 20
-        foreach ($b in @(@('Tai va cai dat', 'OK', 170), @('Chi tai ve Desktop', 'Yes', 180), @('Thoat', 'Cancel', 110))) {
+        foreach ($b in @(@('Tai va cai dat', 'OK', 170), @('Chi tai ve Desktop', 'Yes', 180), @('Tinh chinh Windows', 'Retry', 180), @('Thoat', 'Cancel', 110))) {
             $k = New-Object Windows.Forms.Button; $k.Text = $b[0]; $k.DialogResult = $b[1]; $k.Location = New-Object Drawing.Point($x, ($y + 16)); $k.Size = New-Object Drawing.Size($b[2], 40); $f.Controls.Add($k); $x += $b[2] + 14
         }
         $ans = "$($f.ShowDialog())"
         $pick = @(for ($i = 0; $i -lt $List.Count; $i++) { if ($box[$i].Checked) { $List[$i].App } })
         $f.Dispose()
-        $do = ''; if ($ans -eq 'OK') { $do = 'cai' } elseif ($ans -eq 'Yes') { $do = 'tai' }
+        $do = ''; if ($ans -eq 'OK') { $do = 'cai' } elseif ($ans -eq 'Yes') { $do = 'tai' } elseif ($ans -eq 'Retry') { $do = 'win' }
         return [pscustomobject]@{ Do = $do; Items = $pick }
     } catch { Log "Khong mo duoc bang chon: $($_.Exception.Message)" 'Yellow'; return $null }
 }
@@ -261,14 +261,16 @@ function Main {
         # Khong co cua so: chon bang so
         for ($i = 0; $i -lt $list.Count; $i++) { Write-Host "  $($i + 1) = $($list[$i].Text)" }
         Write-Host '  0 = Tat ca'
+        Write-Host '  W = Tinh chinh Windows 10 / 11 sau khi cai'
         $s = "$(Read-Host 'Go so can chon, cach nhau dau phay (vd 1,3). Enter = thoat')"
         $n = @([regex]::Matches($s, '\d+') | ForEach-Object { [int]$_.Value })
         if ($n -contains 0) { $n = @(1..$list.Count) }
         $pick = @(for ($i = 0; $i -lt $list.Count; $i++) { if ($n -contains ($i + 1)) { $list[$i].App } })
-        $do = ''; if ($pick.Count) { $do = 'cai'; if ("$(Read-Host 'Enter = tai va cai dat, T = chi tai ve Desktop')".Trim() -eq 'T') { $do = 'tai' } }
+        $do = ''; if ($s.Trim() -eq 'W') { $do = 'win' } elseif ($pick.Count) { $do = 'cai'; if ("$(Read-Host 'Enter = tai va cai dat, T = chi tai ve Desktop')".Trim() -eq 'T') { $do = 'tai' } }
         $r = [pscustomobject]@{ Do = $do; Items = $pick }
     }
     if (-not $r.Do) { Log 'Khong cai gi.'; return }
+    if ($r.Do -eq 'win') { $script:Next = "$(Invoke-RestMethod "$RawUrl/tinhchinh.ps1" -TimeoutSec 60 -ErrorAction Stop)"; return }
     if (-not @($r.Items).Count) { Log 'Chua tich phan mem nao. Bam M de quay lai menu.' 'Yellow'; return }
 
     $done = @()
@@ -305,7 +307,9 @@ function Wait-End {
     }
 }
 
+$script:Next = ''
 try { Main } catch { Log "LOI: $($_.Exception.Message) (dong $($_.InvocationInfo.ScriptLineNumber))" 'Red' }
+if ($script:Next) { Clear-Host; $script:Next | Invoke-Expression; return }      # muc Tinh chinh Windows tu lo phan ket thuc
 $again = Wait-End
 if ($again) { Clear-Host; $again | Invoke-Expression } elseif ($Host.Name -eq 'ConsoleHost') { exit }
 }
