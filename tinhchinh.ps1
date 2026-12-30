@@ -189,7 +189,7 @@ function Get-Tweak {
         ,@('HKLM\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization', 'DODownloadMode', 'DWord', 0)) }
     [pscustomobject]@{ Ten = 'Khong tu ngu (Sleep)'; Tich = $true; Tz = ''; Reg = @(); Pin = @(,@('238c9fa8-0aad-41ed-83f4-97be242c8f20', '29f6c1db-86da-48c5-9fdb-f2b67b1f44da', 0, 0)) }
     # Windows doi khi bo qua muc pin yeu (vd. dang mo toan man hinh), nen co them lich tu kiem tra: xem Install-PinTask
-    [pscustomobject]@{ Ten = 'Pin laptop: con 23% la tu ngu dong (Hibernate), ke ca dang full screen'; Tich = $true; Cu = $true; Tz = ''; Reg = @(); Pin = @(
+    [pscustomobject]@{ Ten = 'Pin laptop: 25% hien bang nhac cam sac, 23% tu ngu dong (ke ca full screen)'; Tich = $true; Cu = $true; Tz = ''; Reg = @(); Pin = @(
         ,@($Bat, '8183ba9a-e910-48da-8769-14ae6dc1170a', 23, 23)
         ,@($Bat, '9a66d8d7-4ff7-4ef9-b5a2-5a326ca2a469', 20, 20)
         ,@($Bat, 'd8742dcb-3e6a-4b3c-b3fe-374623cdcf06', 0, 2)
@@ -215,7 +215,7 @@ $PinTask = 'TuanDuong - Giu pin tren 20'
 function Test-Pin { try { return [bool]@(Get-CimInstance Win32_Battery -ErrorAction Stop).Count } catch { return $false } }
 
 function Install-PinTask {
-    # 3 phut kiem tra mot lan bang tai khoan SYSTEM: khong hien cua so nen khong lam van khoi full screen, khong danh thuc may dang ngu.
+    # 2 phut kiem tra mot lan bang tai khoan SYSTEM: khong hien cua so dong lenh nen khong lam van khoi full screen, khong danh thuc may dang ngu.
     # Dung phan tram pin chung cua ca may, vi may hai vien pin co the het mot vien truoc
     if (-not (Test-Pin)) { return $true }      # may ban
     try {
@@ -226,12 +226,22 @@ function Install-PinTask {
             Add-Undo ([pscustomobject]@{ T = 'N'; P = 'Hibernate'; N = ''; H = $true; K = ''; V = $null; New = @() })
         }
         $new = -not (Get-ScheduledTask -TaskName $PinTask -ErrorAction SilentlyContinue)
-        $run = "Add-Type -AssemblyName System.Windows.Forms; `$p = [Windows.Forms.SystemInformation]::PowerStatus; if (`$p.PowerLineStatus -eq 'Offline' -and [math]::Round(100 * `$p.BatteryLifePercent) -le 23) { & `$env:SystemRoot\System32\shutdown.exe /h }"
+        # Bang thong bao gui bang WTSSendMessage: tu SYSTEM hien len man hinh nguoi dung, nam tren cung, co ca tren Windows Home.
+        # Con 23% ma Windows chua tu ngu dong: bao truoc 60 giay roi xem lai, cam sac kip thi thoi. Khong dung dau nhay kep trong doan nay
+        $run = @'
+Add-Type -AssemblyName System.Windows.Forms
+function P { $p = [Windows.Forms.SystemInformation]::PowerStatus; if ($p.PowerLineStatus -eq 'Offline') { [math]::Round(100 * $p.BatteryLifePercent) } else { 999 } }
+function M($t, $s) { try { $w = Add-Type -PassThru -Namespace TD -Name W -MemberDefinition ('[DllImport(~kernel32.dll~)] public static extern int WTSGetActiveConsoleSessionId(); [DllImport(~wtsapi32.dll~, CharSet = CharSet.Unicode, SetLastError = true)] public static extern bool WTSSendMessageW(IntPtr h, int i, string a, int al, string b, int bl, int y, int t, out int r, bool w);'.Replace('~', [string][char]34)); $a = [regex]::Unescape('PIN Y\u1EBEU - M\u00E1y t\u00EDnh Tu\u1EA5n D\u01B0\u01A1ng'); $b = [regex]::Unescape($t); $r = 0; [void]$w::WTSSendMessageW([IntPtr]::Zero, $w::WTSGetActiveConsoleSessionId(), $a, 2 * $a.Length, $b, 2 * $b.Length, 0x50030, $s, [ref]$r, $false) } catch { } }
+$n = P
+if ($n -le 23) { M ('H\u1EBET PIN: c\u00F2n {0}%.\n\nC\u1EAEM S\u1EA0C NGAY. M\u00E1y s\u1EBD t\u1EF1 ng\u1EE7 \u0111\u00F4ng sau 60 gi\u00E2y.' -f $n) 55; Start-Sleep -Seconds 60; if ((P) -le 23) { & $env:SystemRoot\System32\shutdown.exe /h } }
+elseif ($n -le 25) { M ('Pin y\u1EBFu: c\u00F2n {0}%.\n\nH\u00E3y c\u1EAFm s\u1EA1c ngay. C\u00F2n 23% m\u00E1y s\u1EBD t\u1EF1 ng\u1EE7 \u0111\u00F4ng.' -f $n) 110 }
+'@
+        $run = ($run -split "\r?\n" | Where-Object { $_ }) -join '; ' -replace '; elseif', ' elseif'
         $xml = @"
 <?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>May tinh Tuan Duong: dang dung pin va con 23% tro xuong thi ngu dong</Description></RegistrationInfo>
-  <Triggers><TimeTrigger><Repetition><Interval>PT3M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition><StartBoundary>2025-01-01T00:00:00</StartBoundary><Enabled>true</Enabled></TimeTrigger></Triggers>
+  <RegistrationInfo><Description>May tinh Tuan Duong: dang dung pin va con 25% thi nhac cam sac, 23% tro xuong thi ngu dong</Description></RegistrationInfo>
+  <Triggers><TimeTrigger><Repetition><Interval>PT2M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition><StartBoundary>2025-01-01T00:00:00</StartBoundary><Enabled>true</Enabled></TimeTrigger></Triggers>
   <Principals><Principal id="Author"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
   <Settings>
     <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
@@ -239,7 +249,7 @@ function Install-PinTask {
     <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
     <StartWhenAvailable>false</StartWhenAvailable>
     <WakeToRun>false</WakeToRun>
-    <ExecutionTimeLimit>PT2M</ExecutionTimeLimit>
+    <ExecutionTimeLimit>PT5M</ExecutionTimeLimit>
     <Priority>7</Priority>
   </Settings>
   <Actions Context="Author"><Exec><Command>$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe</Command><Arguments>$([Security.SecurityElement]::Escape("-NoProfile -NonInteractive -WindowStyle Hidden -Command `"$run`""))</Arguments></Exec></Actions>
@@ -255,7 +265,7 @@ function Test-Tweak($T) {
     # Muc nay da ap dung day du tren may chua
     if ($T.Tz -and "$([TimeZoneInfo]::Local.Id)" -ne $T.Tz) { return $false }
     foreach ($r in $T.Reg) { if (-not (Test-Same (Read-Reg $r[0] $r[1]) $r[2] $r[3])) { return $false } }
-    if ($T.Cu -and (Test-Pin) -and -not (Get-ScheduledTask -TaskName $PinTask -ErrorAction SilentlyContinue)) { return $false }
+    if ($T.Cu -and (Test-Pin) -and "$((Get-ScheduledTask -TaskName $PinTask -ErrorAction SilentlyContinue).Description)" -notmatch '25%') { return $false }
     $seen = 0
     foreach ($p in $T.Pin) { $o = Get-Power $p[0] $p[1]; if ($o) { $seen++; if ($o[0] -ne $p[2] -or $o[1] -ne $p[3]) { return $false } } }
     return [bool]($T.Tz -or @($T.Reg).Count -or $seen)

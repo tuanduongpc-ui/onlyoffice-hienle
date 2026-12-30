@@ -104,7 +104,7 @@ EVKey được đặt trong `C:\Program Files\EvKey`, có biểu tượng ngoài
 irm https://tuanduongpc.com/i/tinhchinh | iex
 ```
 
-Laptop đang dùng pin và còn 23% thì tự ngủ đông (Hibernate). Ngoài thiết lập pin của Windows còn có lịch tự kiểm tra 3 phút một lần, để máy vẫn ngủ đông khi đang mở toàn màn hình.
+Laptop đang dùng pin: còn 25% thì hiện bảng nhắc cắm sạc, còn 23% thì tự ngủ đông (Hibernate). Ngoài thiết lập pin của Windows còn có lịch tự kiểm tra 2 phút một lần, để vẫn có tác dụng khi đang mở toàn màn hình.
 
 Hoặc bấm nút **Tinh chỉnh Windows** trong `i/tool`. Tích mục cần dùng rồi chọn **Áp dụng**. Giá trị cũ được lưu lại, chọn **Hoàn tác tất cả** để trả về như trước. Các mục ghi CẨN THẬN hoặc KHÔNG NÊN không được tích sẵn.
 
