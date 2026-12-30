@@ -1,7 +1,8 @@
 # Tu dong cai driver con thieu cho Windows 10 / 11 - May tinh Tuan Duong
 # Cach dung (mo PowerShell, dan lenh roi Enter):
 #   irm https://tuanduongpc.com/i/driver | iex
-# Noi dung giong TuDongCapNhatDriver.bat - sua mot file thi sua ca file kia.
+# Khong co TD_MODE: hien menu chinh, moi muc mo mot cua so rieng.
+# Phan cai driver giong TuDongCapNhatDriver.bat (file do giu menu rieng, dung khi khong co mang) - sua mot file thi sua ca file kia.
 
 & {
 $SelfUrl = "https://raw.githubusercontent.com/tuanduongpc-ui/onlyoffice-hienle/main/driver.ps1"
@@ -48,7 +49,7 @@ $LogFile = Join-Path $Desktop "Driver-NhatKy-$Stamp.txt"
 $Report  = Join-Path $Desktop "Driver-BaoCao-$Stamp.html"
 $Work    = Join-Path $env:SystemRoot ('Temp\drv_' + [guid]::NewGuid().ToString('N'))
 $RawUrl = 'https://raw.githubusercontent.com/tuanduongpc-ui/onlyoffice-hienle/main'
-# Che do goi tu file khac: thieu (nhu muc 1, khong hien menu), bosung (chi bu tu Catalog, tru audio va touchpad), bosungwifi (nhu bosung, them Wi-Fi/Bluetooth moi nhat va phan mem audio), wifi, audio (chuyen sang hang truoc), audioapp, them (Wi-Fi + Bluetooth + audio). Rong = hien menu.
+# Che do goi tu file khac: thieu (cai driver thieu + Wi-Fi, Bluetooth, audio), tatca (nhu thieu, cap nhat ca driver dang co), bosung (chi bu tu Catalog, tru audio va touchpad), bosungwifi (nhu bosung, them Wi-Fi/Bluetooth moi nhat va phan mem audio), wifi, audio (chuyen sang hang truoc), audioapp, them (Wi-Fi + Bluetooth + audio). Rong = hien menu chinh.
 $CheDo = "$env:TD_MODE"; $env:TD_MODE = $null
 $ChinhHang = ($CheDo -match '^bosung')      # audio va touchpad bat buoc lay cua hang
 $script:Next = ''; $script:Restored = $false
@@ -1049,23 +1050,11 @@ function Main {
     foreach ($d in $wrong) { Log "  - NHAN NHAM: SMBus cua chipset dang dung driver touchpad '$($d.Name)'" 'Yellow' }
 
     $codec = @(Get-CimInstance Win32_PnPEntity | Where-Object { $_.PNPDeviceID -match $MaAmThanh }).Count
-    if ($CheDo -match '^(thieu|bosung|bosungwifi)$') { $mode = 1 } else {
-    Write-Host ''
-    Write-Host '  1 = Cai driver con thieu + Wi-Fi, Bluetooth moi nhat + phan mem audio (tu chon sau 15 giay)'
-    Write-Host '  2 = Nhu muc 1 + cap nhat cac driver dang co (Microsoft Update Catalog)'
-    Write-Host '  3 = Chi cap nhat Wi-Fi va Bluetooth moi nhat'
-    Write-Host '  4 = Chi cai driver audio cua hang va phan mem quan ly audio (MaxxAudio, Realtek, Dolby...)'
-    & choice.exe /C 1234 /N /T 15 /D 1 /M '  Chon 1, 2, 3 hoac 4: '
-    $mode = $LASTEXITCODE
-    }
+    $mode = 1; if ($CheDo -eq 'tatca') { $mode = 2 }
     $all = ($mode -eq 2)
-    if ($mode -eq 4) { $script:Next = Get-AudioMaker $cs $bb; if ($script:Next) { return } }
 
     [void](New-Item -ItemType Directory -Path $Work -Force)
     try {
-        if ($mode -eq 3) { Invoke-ExtraOnly $cs $bios $true $false; return }
-        if ($mode -eq 4) { Invoke-ExtraOnly $cs $bios $false $true; return }
-
         # Ban chay bang lenh irm khong co file .bat nen khong co thu muc di kem
         $local = $null
         if ($env:SELF) { $local = Join-Path (Split-Path -Parent $env:SELF) 'Drivers' }
@@ -1106,7 +1095,7 @@ function Main {
             if ($CheDo -ne 'bosung') {
             $extra = @(Invoke-Extra (-not $all) $true) -join ''   # lua chon 2 da gom Wi-Fi va Bluetooth
             $am = Get-AudioMaker $cs $bb
-            if ($CheDo -match '^(thieu|bosungwifi)$' -and $am -and -not $codec -and @(Get-CimInstance Win32_PnPEntity | Where-Object { $_.PNPDeviceID -match $MaAmThanh }).Count) {
+            if ($CheDo -match '^(thieu|tatca|bosungwifi)$' -and $am -and -not $codec -and @(Get-CimInstance Win32_PnPEntity | Where-Object { $_.PNPDeviceID -match $MaAmThanh }).Count) {
                 # Chip am thanh vua hien ra sau khi cai driver Intel: quay lai lay driver audio cua hang
                 Log 'Chip am thanh vua hien ra, se lay driver audio cua hang.' 'Cyan'; $script:Next = $am
             } elseif ($am -and -not (Test-OemAudio)) { Log 'May nay co the co am thanh rieng cua hang (MaxxAudio, Dolby...). De cai, chay: irm https://tuanduongpc.com/i/audio | iex' 'Yellow' }
@@ -1131,8 +1120,49 @@ function Main {
     }
 }
 
+function Open-Window([string]$File, [string]$Title, [string]$Pre = '') {
+    # Chay mot file .ps1 cua bo cong cu trong cua so rieng. Loi mang thi bao ro, khong tat cua so ngay
+    $url = "https://raw.githubusercontent.com/tuanduongpc-ui/onlyoffice-hienle/main/$File"
+    $cmd = "`$env:TD_CHILD='1'; `$env:TD_MENU=`$null; $Pre`$Host.UI.RawUI.WindowTitle='$Title'; [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; " +
+        "`$s=`$null; try { `$s = irm '$url' } catch { }; if (`$s) { `$s | iex } else { Write-Host 'Khong tai duoc cong cu. Kiem tra mang roi chon lai o menu chinh.' -ForegroundColor Yellow; [void](Read-Host 'Bam Enter de dong') }"
+    Start-Process "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "`"$cmd`""
+}
+
+function Show-Menu {
+    # Menu chinh: khong tu dong, luon o lai de chon tiep muc khac
+    $Muc = @(
+        @('update.ps1',    'Cau hinh Windows Update (chi cho driver va Store)', ''),
+        @('hang.ps1',      'Cai driver chinh hang (Dell, HP, Lenovo, ASUS, MSI, Gigabyte, Acer)', ''),
+        @('driver.ps1',    'Cai driver con thieu, roi cap nhat Wi-Fi, Bluetooth va phan mem audio', "`$env:TD_MODE='thieu'; "),
+        @('audio.ps1',     'Chi cai driver audio va phan mem quan ly audio', ''),
+        @('wifi.ps1',      'Chi cap nhat Wi-Fi va Bluetooth', ''),
+        @('tinhchinh.ps1', 'Tinh chinh Windows 10 / 11 sau khi cai', ''),
+        @('tool.ps1',      'Cai phan mem (Zalo, Chrome, Zoom, WinRAR, ONLYOFFICE...)', ''),
+        @('driver.ps1',    'Nhu muc 3, cap nhat them ca cac driver dang co', "`$env:TD_MODE='tatca'; ")
+    )
+    $tin = ''
+    while ($true) {
+        Clear-Host
+        Write-Host ''
+        Write-Host '=== BO CONG CU MAY TINH TUAN DUONG ===' -ForegroundColor Cyan
+        Write-Host ''
+        for ($i = 0; $i -lt $Muc.Count; $i++) { Write-Host "  $($i + 1) = $($Muc[$i][1])" }
+        Write-Host '  0 = Thoat'
+        Write-Host ''
+        if ($tin) { Write-Host "  $tin" -ForegroundColor Green }
+        $a = "$(Read-Host '  Go so roi Enter')".Trim()
+        if ($a -eq '0') { return }
+        if ($a -notmatch '^[1-8]$') { $tin = ''; continue }
+        $m = $Muc[[int]$a - 1]
+        try { Open-Window $m[0] $m[1] $m[2]; $tin = "Da mo muc $a trong cua so rieng. Co the chon tiep muc khac." }
+        catch { $tin = "Khong mo duoc cua so moi: $($_.Exception.Message)" }
+        if ($a -in '2', '3', '4', '5', '8') { $tin += ' Nen doi xong moi cai driver muc khac.' }
+    }
+}
+
 function Wait-End {
     # Tra ve noi dung lenh ban dau neu nguoi dung muon quay lai menu, rong neu tat cua so
+    if ($env:TD_CHILD -and $env:TD_MENU -eq 'driver') { Write-Host ''; [void](Read-Host '  Xong. Bam Enter de dong cua so nay (menu chinh van mo)'); return '' }
     while ($true) {
         Write-Host ''
         Write-Host '  M roi Enter = quay lai menu' -ForegroundColor Cyan
@@ -1145,6 +1175,11 @@ function Wait-End {
     }
 }
 
+if (-not $env:DRV_TEST -and -not $CheDo) {
+    Show-Menu
+    if ($Host.Name -eq 'ConsoleHost') { exit }
+    return
+}
 if (-not $env:DRV_TEST) {
     try { Main } catch { Log "LOI: $($_.Exception.Message) (dong $($_.InvocationInfo.ScriptLineNumber))" 'Red' }
 }

@@ -34,7 +34,20 @@ Tự tải và cài ONLYOFFICE bản mới nhất (nếu máy chưa có), cài b
 irm https://tuanduongpc.com/i/driver | iex
 ```
 
-Quét thiết bị thiếu driver, tải song song từ Microsoft Update Catalog (tra theo Hardware ID, kiểm tra mã băm), Windows Update chỉ chạy khi vẫn còn thiếu. Phần còn thiếu có liên kết hãng trong báo cáo trên Desktop. Sau đó tự cập nhật Wi-Fi, Bluetooth lên bản mới nhất hợp với máy và cài phần mềm quản lý audio. Menu: **1** như trên, **2** thêm cập nhật các driver đang có, **3** chỉ Wi-Fi và Bluetooth, **4** chỉ audio.
+Lệnh này mở **menu chính**. Gõ số rồi Enter, mỗi mục chạy trong **một cửa sổ riêng**, menu chính vẫn ở lại để chọn tiếp:
+
+| Số | Việc | Lệnh riêng |
+|---|---|---|
+| 1 | Cấu hình Windows Update | `irm https://tuanduongpc.com/i/update \| iex` |
+| 2 | Driver chính hãng (Dell, HP, Lenovo…) | `irm https://tuanduongpc.com/i/hang \| iex` |
+| 3 | Driver còn thiếu, rồi Wi-Fi, Bluetooth, phần mềm audio | (chỉ có trong menu) |
+| 4 | Chỉ audio | `irm https://tuanduongpc.com/i/audio \| iex` |
+| 5 | Chỉ Wi-Fi và Bluetooth | `irm https://tuanduongpc.com/i/wifi \| iex` |
+| 6 | Tinh chỉnh Windows 10/11 | `irm https://tuanduongpc.com/i/tinhchinh \| iex` |
+| 7 | Cài phần mềm, gồm ONLYOFFICE | `irm https://tuanduongpc.com/i/tool \| iex` |
+| 8 | Như mục 3, cập nhật thêm cả driver đang có | (chỉ có trong menu) |
+
+Mục 3: quét thiết bị thiếu driver, tải song song từ Microsoft Update Catalog (tra theo Hardware ID, kiểm tra mã băm), Windows Update chỉ chạy khi vẫn còn thiếu. Phần còn thiếu có liên kết hãng trong báo cáo trên Desktop.
 
 Máy chưa có mạng: chép [TuDongCapNhatDriver.bat](TuDongCapNhatDriver.bat) và thư mục `Drivers` (driver đã giải nén) vào USB, đặt cạnh nhau rồi chạy file `.bat`.
 
@@ -77,7 +90,7 @@ Tự nhận hãng máy, kể cả máy lắp ráp (xem theo bo mạch chủ). C�
 
 Cài xong, lệnh này tự lấy tiếp driver còn thiếu từ Microsoft Update Catalog; riêng driver audio và touchpad chỉ dùng bản của hãng. Máy Lenovo, ASUS, MSI, Gigabyte, Acer và HP phổ thông còn được cập nhật Wi-Fi, Bluetooth và phần mềm audio từ Microsoft Store. Không tự cập nhật BIOS. `lib/LSUClient-1.8.2.zip` là module [LSUClient](https://github.com/jantari/LSUClient) của jantari, giấy phép MIT.
 
-## Tải phần mềm thông dụng (Zalo, Chrome, Zoom, TreeSize Free, WinRAR, Cốc Cốc, Update Time)
+## Tải phần mềm thông dụng (Zalo, Chrome, Zoom, TreeSize Free, WinRAR, Cốc Cốc, Update Time, ONLYOFFICE)
 
 ```powershell
 irm https://tuanduongpc.com/i/tool | iex

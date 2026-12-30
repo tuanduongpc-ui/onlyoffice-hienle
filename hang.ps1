@@ -977,6 +977,7 @@ function Get-Why([string]$Text) {
 
 function Wait-End {
     # Tra ve noi dung lenh ban dau neu nguoi dung muon quay lai menu, rong neu tat cua so
+    if ($env:TD_CHILD -and $env:TD_MENU -eq 'driver') { Write-Host ''; [void](Read-Host '  Xong. Bam Enter de dong cua so nay (menu chinh van mo)'); return '' }
     while ($true) {
         Write-Host ''
         Write-Host '  M roi Enter = quay lai menu' -ForegroundColor Cyan

@@ -41,6 +41,9 @@ $Apps = @(
     [pscustomobject]@{ Name = 'Update Time'; File = 'UpdateTime.zip'; Kho = 'manifests/s/sordum/UpdateTime'; Id = 'sordum.UpdateTime'; Host = 'www.sordum.org'
         Thu = 'UpdateTime'; Exe = $(if ($Is64) { 'UpdateTime_x64.exe' } else { 'UpdateTime.exe' }); Page = 'https://www.sordum.org/downloads/?st-update-time'
         Url = 'https://www.sordum.org/files/download/update-time/UpdateTime.zip'; Sha = 'BC0719862B441F34B4E54B120986DAC324C32D68D38E4EB9A8BDD36E3ED6F855'; Note = 'chinh dung ngay gio, mien phi' }
+    # Lenh: file .ps1 cua bo cong cu, chay trong cua so rieng, xep cuoi de khong tranh nhau voi bo cai khac
+    [pscustomobject]@{ Name = 'ONLYOFFICE'; Lenh = 'office.ps1'; Reg = '^ONLYOFFICE'; Page = 'https://www.onlyoffice.com/download-desktop.aspx'; Note = 'cai moi, tieng Viet, kem bo HienLe' }
+    [pscustomobject]@{ Name = 'Tinh chinh ONLYOFFICE da cai san'; Lenh = 'cai.ps1'; Can = $true; Reg = '^ONLYOFFICE'; Page = 'https://www.onlyoffice.com/download-desktop.aspx'; Note = 'chi them bo HienLe' }
 )
 
 function Get-ErrWhy([string]$Text) {
@@ -71,6 +74,14 @@ function Log([string]$Text, [string]$Color = 'Gray') {
     if ($Color -match '^(Yellow|Red)$') { $w = Get-ErrWhy $Text; if ($w) { Write-Host "        Giai thich: $w" -ForegroundColor Cyan } }
 }
 function Why([string]$Text) { Write-Host "        Giai thich: $Text" -ForegroundColor Cyan }
+
+function Open-Window([string]$File, [string]$Title, [string]$Pre = '') {
+    # Chay mot file .ps1 cua bo cong cu trong cua so rieng. Loi mang thi bao ro, khong tat cua so ngay
+    $url = "https://raw.githubusercontent.com/tuanduongpc-ui/onlyoffice-hienle/main/$File"
+    $cmd = "`$env:TD_CHILD='1'; `$env:TD_MENU=`$null; $Pre`$Host.UI.RawUI.WindowTitle='$Title'; [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; " +
+        "`$s=`$null; try { `$s = irm '$url' } catch { }; if (`$s) { `$s | iex } else { Write-Host 'Khong tai duoc cong cu. Kiem tra mang roi chon lai o menu chinh.' -ForegroundColor Yellow; [void](Read-Host 'Bam Enter de dong') }"
+    Start-Process "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "`"$cmd`""
+}
 
 function Get-Installed($App) {
     # Phien ban dang co tren may, rong neu chua cai
@@ -174,6 +185,11 @@ function Get-App($App, [string]$Dir) {
 }
 
 function Install-App($App) {
+    if ($App.Lenh) {
+        if ($App.Can -and -not (Get-Installed $App)) { Why 'may chua co ONLYOFFICE. Tich muc ONLYOFFICE (cai moi), muc do da gom ca phan tinh chinh.'; return 'Chua lam: may chua co ONLYOFFICE' }
+        Open-Window $App.Lenh "$($App.Name) - May tinh Tuan Duong"
+        return 'Da mo cua so rieng, xem ket qua trong cua so do'
+    }
     if ($App.Kho) {
         $dir = @(Get-ZipApp $App $env:ProgramFiles)[-1]
         if (-not $dir -and (Get-Command winget.exe -ErrorAction SilentlyContinue)) {
@@ -253,7 +269,7 @@ function Main {
     Write-Host '=== TAI PHAN MEM - May tinh Tuan Duong ===' -ForegroundColor Cyan
     if ([Environment]::OSVersion.Version.Build -lt 10240) { Log 'Chi ho tro Windows 10 va 11.' 'Red'; return }
     $list = @(foreach ($a in $Apps) {
-        $v = Get-Installed $a; $t = $a.Name; if ($v) { $t += "  -  dang co $v" } else { $t += '  -  chua cai' }; if ($a.Note) { $t += "  ($($a.Note))" }
+        $v = Get-Installed $a; $t = $a.Name; if ($a.Can) { if (-not $v) { $t += '  -  may chua co ONLYOFFICE' } } elseif ($v) { $t += "  -  dang co $v" } else { $t += '  -  chua cai' }; if ($a.Note) { $t += "  ($($a.Note))" }
         [pscustomobject]@{ App = $a; Text = $t }
     })
     $r = Show-Picker $list
@@ -273,12 +289,14 @@ function Main {
     if ($r.Do -eq 'win') { $script:Next = "$(Invoke-RestMethod "$RawUrl/tinhchinh.ps1" -TimeoutSec 60 -ErrorAction Stop)"; return }
     if (-not @($r.Items).Count) { Log 'Chua tich phan mem nao. Bam M de quay lai menu.' 'Yellow'; return }
 
+    if (@($r.Items | Where-Object { $_.Lenh -eq 'office.ps1' }).Count) { $r.Items = @($r.Items | Where-Object { $_.Lenh -ne 'cai.ps1' }) }      # cai moi da gom ca tinh chinh
     $done = @()
     try {
         foreach ($a in $r.Items) {
             Write-Host ''; Log "  $($a.Name)" 'White'
             try {
-                if ($r.Do -eq 'tai') {
+                if ($r.Do -eq 'tai' -and $a.Lenh) { Why 'muc nay chi cai truc tiep. Chon Tai va cai dat.'; $t = 'Khong co ban tai ve rieng' }
+                elseif ($r.Do -eq 'tai') {
                     $p = @(Get-App $a $Folder)[-1]
                     if ($p) { $t = 'Da tai' } else { Start-Process $a.Page; Why 'khong tai tu dong duoc, da mo trang chinh hang de ban tai tay.'; $t = 'Chua tai duoc, da mo trang tai' }
                 } else { $t = @(Install-App $a)[-1]; if ($t -like 'Da cai*') { $v = Get-Installed $a; if ($v -and $v -ne 'da co') { $t += ", phien ban $v" } } }
