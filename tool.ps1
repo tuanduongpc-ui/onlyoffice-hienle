@@ -28,7 +28,7 @@ $Apps = @(
     [pscustomobject]@{ Name = 'Zalo'; File = 'ZaloSetup.exe'; Arg = '/S'; Ky = 'VNG|Zalo'; Reg = '^Zalo( |$)'; Winget = 'VNGCorp.Zalo'; Page = 'https://zalo.me/pc'
         Url = @('https://zalo.me/download/zalo-pc?utm=90000'); Note = '' }
     [pscustomobject]@{ Name = 'Google Chrome'; File = 'GoogleChrome.msi'; Arg = ''; Ky = 'Google'; Reg = '^Google Chrome$'; Winget = 'Google.Chrome'; Page = 'https://www.google.com/chrome/'
-        Url = @($(if ($Is64) { 'https://dl.google.com/chrome/install/googlechromestandaloneenterprise64.msi' } else { 'https://dl.google.com/chrome/install/googlechromestandaloneenterprise.msi' })); Note = '' }
+        Url = @($(if ($Is64) { 'https://dl.google.com/chrome/install/googlechromestandaloneenterprise64.msi' } else { 'https://dl.google.com/chrome/install/googlechromestandaloneenterprise.msi' })); Note = 'giao dien tieng Viet'; Vi = $true }
     [pscustomobject]@{ Name = 'Zoom'; File = 'ZoomInstaller.msi'; Arg = ''; Ky = 'Zoom'; Reg = '^Zoom( Workplace)?( \(|$)'; Winget = 'Zoom.Zoom'; Page = 'https://zoom.us/download'
         Url = @($(if ($Is64) { 'https://zoom.us/client/latest/ZoomInstallerFull.msi?archType=x64' } else { 'https://zoom.us/client/latest/ZoomInstallerFull.msi' })); Note = '' }
     [pscustomobject]@{ Name = 'TreeSize Free'; File = 'TreeSizeFreeSetup.exe'; Arg = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-'; Ky = 'JAM Software'; Reg = '^TreeSize Free'; Winget = 'JAMSoftware.TreeSize.Free'; Page = 'https://www.jam-software.com/treesize_free'
@@ -184,6 +184,42 @@ function Get-App($App, [string]$Dir) {
     return ''
 }
 
+function Set-ChromeVi {
+    # Bo cai Chrome dung chung cho moi ngon ngu, mac dinh theo Windows. Dat rieng tieng Viet bang intl.app_locale trong file Local State
+    # (khong dung chinh sach ApplicationLocaleValue vi Chrome se hien dong 'do to chuc cua ban quan ly')
+    if (@(Get-Process chrome -ErrorAction SilentlyContinue).Count) { Why 'Chrome dang mo nen chua doi duoc ngon ngu. Dong het cua so Chrome roi chay lai muc nay.'; return 'chua doi sang tieng Viet vi Chrome dang mo' }
+    try {
+        # Tai khoan dang ngoi may co the khac tai khoan quan tri vua nhap
+        $base = $env:LOCALAPPDATA
+        try {
+            $sid = "$(@(Get-CimInstance Win32_Process -Filter "Name='explorer.exe'" -ErrorAction Stop | ForEach-Object { (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid).Sid })[0])"
+            if ($sid -and $sid -ne "$([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)") {
+                $home2 = "$((Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid" -ErrorAction Stop).ProfileImagePath)"
+                if ($home2) { $base = Join-Path $home2 'AppData\Local' }
+            }
+        } catch {}
+        $dir = Join-Path $base 'Google\Chrome\User Data'; $file = Join-Path $dir 'Local State'
+        $utf = New-Object Text.UTF8Encoding($false)
+        $old = ''; if (Test-Path -LiteralPath $file) { $old = [IO.File]::ReadAllText($file, $utf).Trim() }
+        # Sua dung mot cho trong JSON, khong ghi lai ca file de giu nguyen du lieu khac cua Chrome
+        if (-not $old -or $old -match '^\{\s*\}$') { $new = '{"intl":{"app_locale":"vi"}}' }
+        elseif ($old -match '"app_locale"\s*:\s*"[^"]*"') { $new = ([regex]'"app_locale"\s*:\s*"[^"]*"').Replace($old, '"app_locale":"vi"', 1) }
+        elseif ($old -match '"intl"\s*:\s*\{\s*\}') { $new = ([regex]'"intl"\s*:\s*\{\s*\}').Replace($old, '"intl":{"app_locale":"vi"}', 1) }
+        elseif ($old -match '"intl"\s*:\s*\{') { $new = ([regex]'"intl"\s*:\s*\{').Replace($old, '"intl":{"app_locale":"vi",', 1) }
+        elseif ($old[0] -eq '{') { $new = '{"intl":{"app_locale":"vi"},' + $old.Substring(1) }
+        else { return 'chua doi duoc sang tieng Viet (file cai dat cua Chrome bi hong)' }
+        if ($new -ne $old) {
+            [void](New-Item -ItemType Directory -Path $dir -Force)
+            if ($old) { Copy-Item -LiteralPath $file -Destination "$file.tuanduong.bak" -Force }
+            [IO.File]::WriteAllText($file, $new, $utf)
+        }
+        # Cho tai khoan khac tren may, mo Chrome lan dau
+        $k = 'HKLM:\SOFTWARE\WOW6432Node\Google\Update\ClientState\{8A69D345-D564-463C-AFF1-A69D9E530F96}'
+        if (Test-Path $k) { [void](New-ItemProperty -Path $k -Name 'lang' -Value 'vi' -PropertyType String -Force) }
+        return 'giao dien tieng Viet'
+    } catch { Why "khong ghi duoc cai dat ngon ngu: $($_.Exception.Message)"; return 'chua doi duoc sang tieng Viet' }
+}
+
 function Install-App($App) {
     if ($App.Lenh) {
         if ($App.Can -and -not (Get-Installed $App)) { Why 'may chua co ONLYOFFICE. Tich muc ONLYOFFICE (cai moi), muc do da gom ca phan tinh chinh.'; return 'Chua lam: may chua co ONLYOFFICE' }
@@ -299,7 +335,7 @@ function Main {
                 elseif ($r.Do -eq 'tai') {
                     $p = @(Get-App $a $Folder)[-1]
                     if ($p) { $t = 'Da tai' } else { Start-Process $a.Page; Why 'khong tai tu dong duoc, da mo trang chinh hang de ban tai tay.'; $t = 'Chua tai duoc, da mo trang tai' }
-                } else { $t = @(Install-App $a)[-1]; if ($t -like 'Da cai*') { $v = Get-Installed $a; if ($v -and $v -ne 'da co') { $t += ", phien ban $v" } } }
+                } else { $t = @(Install-App $a)[-1]; if ($t -like 'Da cai*') { $v = Get-Installed $a; if ($v -and $v -ne 'da co') { $t += ", phien ban $v" } }; if ($a.Vi -and (Get-Installed $a)) { $t += ", $(@(Set-ChromeVi)[-1])" } }
             } catch { $t = "Loi: $($_.Exception.Message)"; Log "     $t" 'Yellow' }
             $c = 'Yellow'; if ($t -like 'Da *') { $c = 'Green' }
             Write-Host "     => $t" -ForegroundColor $c
