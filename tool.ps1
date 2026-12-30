@@ -41,6 +41,8 @@ $Apps = @(
     [pscustomobject]@{ Name = 'Update Time'; File = 'UpdateTime.zip'; Kho = 'manifests/s/sordum/UpdateTime'; Id = 'sordum.UpdateTime'; Host = 'www.sordum.org'
         Thu = 'UpdateTime'; Exe = $(if ($Is64) { 'UpdateTime_x64.exe' } else { 'UpdateTime.exe' }); Page = 'https://www.sordum.org/downloads/?st-update-time'
         Url = 'https://www.sordum.org/files/download/update-time/UpdateTime.zip'; Sha = 'BC0719862B441F34B4E54B120986DAC324C32D68D38E4EB9A8BDD36E3ED6F855'; Note = 'chinh dung ngay gio, mien phi' }
+    # Thanh phan Windows, cai bang DISM (Windows 11 tu 26H1 dung bo cai rieng cua Microsoft, xem Install-Net35)
+    [pscustomobject]@{ Name = '.NET Framework 3.5'; Net35 = $true; Ky = 'O=Microsoft Corporation'; Page = 'https://learn.microsoft.com/dotnet/framework/install/dotnet-35-windows-11'; Note = 'gom ca 2.0 va 3.0, cho phan mem cu' }
     # Lenh: file .ps1 cua bo cong cu, chay trong cua so rieng, xep cuoi de khong tranh nhau voi bo cai khac
     [pscustomobject]@{ Name = 'ONLYOFFICE'; Lenh = 'office.ps1'; Reg = '^ONLYOFFICE'; Page = 'https://www.onlyoffice.com/download-desktop.aspx'; Note = 'cai moi, tieng Viet, kem bo HienLe' }
     [pscustomobject]@{ Name = 'Tinh chinh ONLYOFFICE da cai san'; Lenh = 'cai.ps1'; Can = $true; Reg = '^ONLYOFFICE'; Page = 'https://www.onlyoffice.com/download-desktop.aspx'; Note = 'chi them bo HienLe' }
@@ -85,6 +87,10 @@ function Open-Window([string]$File, [string]$Title, [string]$Pre = '') {
 
 function Get-Installed($App) {
     # Phien ban dang co tren may, rong neu chua cai
+    if ($App.Net35) {
+        $x = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v3.5' -ErrorAction SilentlyContinue
+        if ($x -and $x.Install -eq 1) { return "$($x.Version)" } else { return '' }
+    }
     if ($App.Kho) {
         $x = @(Get-ChildItem -LiteralPath (Join-Path $env:ProgramFiles $App.Thu) -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $App.Exe })[0]
         if (-not $x) { return '' }
@@ -220,7 +226,66 @@ function Set-ChromeVi {
     } catch { Why "khong ghi duoc cai dat ngon ngu: $($_.Exception.Message)"; return 'chua doi duoc sang tieng Viet' }
 }
 
+function Invoke-Dism([string]$Source) {
+    # Chay thang trong cua so nay de thay phan tram. Tra ve ma loi dang 0x....
+    $sys = 'System32'; if ($Is64 -and -not [Environment]::Is64BitProcess) { $sys = 'Sysnative' }
+    $opt = '/Online', '/Enable-Feature', '/FeatureName:NetFx3', '/All', '/NoRestart', '/English'
+    if ($Source) { $opt += '/LimitAccess', "/Source:`"$Source`"" }
+    $p = Start-Process "$env:SystemRoot\$sys\Dism.exe" -ArgumentList $opt -NoNewWindow -PassThru
+    $null = $p.Handle; $p.WaitForExit()
+    return ('0x{0:X8}' -f $p.ExitCode)
+}
+
+function Install-Net35($App) {
+    $have = Get-Installed $App; if ($have) { return "Da co san $have, khong can cai" }
+    if ([Environment]::OSVersion.Version.Build -ge 27965) {
+        # Tu Windows 11 26H1, .NET 3.5 khong con la thanh phan Windows
+        Log '     Windows ban nay dung bo cai rieng cua Microsoft.'
+        [void](New-Item -ItemType Directory -Path $Work -Force); $f = Join-Path $Work 'net35.bin'
+        Save-File 'https://go.microsoft.com/fwlink/?LinkID=2337635' $f
+        $b = New-Object byte[] 4; $h = [IO.File]::OpenRead($f); try { [void]$h.Read($b, 0, 4) } finally { $h.Close() }
+        $ext = 'exe'; if ([BitConverter]::ToString($b) -eq 'D0-CF-11-E0') { $ext = 'msi' }
+        $g = Join-Path $Work "net35.$ext"; Move-Item -LiteralPath $f -Destination $g -Force
+        if (-not (Test-File ([pscustomobject]@{ File = "net35.$ext"; Ky = $App.Ky }) $g)) { Start-Process $App.Page; return 'Chua cai, da mo trang cua Microsoft' }
+        Log '     Dang cai...'
+        if ($ext -eq 'msi') { $p = Start-Process "$env:SystemRoot\System32\msiexec.exe" -ArgumentList "/i `"$g`" /qn /norestart" -PassThru } else { $p = Start-Process $g -ArgumentList '/quiet', '/norestart' -PassThru }
+        $null = $p.Handle; $p.WaitForExit()
+        if ($p.ExitCode -in 0, 3010, 1641) { $t = 'Da cai .NET 3.5'; if ($p.ExitCode) { $t += ', can khoi dong lai may' }; return $t }
+        Why 'bo cai cua Microsoft chi dung cho dung phien ban Windows ghi tren trang tai. Da mo trang do de ban xem.'; Start-Process $App.Page
+        return "Cai khong thanh cong (ma $($p.ExitCode))"
+    }
+    $code = ''
+    # USB hoac ISO cai Windows dang cam san thi lay tu do, chi mat vai phut
+    $src = @(Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue | ForEach-Object { Join-Path $_.Root 'sources\sxs' } | Where-Object { Test-Path (Join-Path $_ '*netfx3*.cab') -ErrorAction SilentlyContinue })[0]
+    if ($src) { Log "     Thay bo cai Windows o $src, lay tu do cho nhanh."; $code = Invoke-Dism $src; if ($code -notin '0x00000000', '0x00000BC2') { Log "     USB/ISO khac phien ban Windows tren may (ma $code), chuyen sang tai online." 'Yellow' } }
+    if ($code -notin '0x00000000', '0x00000BC2') {
+        # Nhieu may bi tat cac dich vu tai ve, khien Windows tai rat lau hoac bao loi. Bat tam, xong tra lai nhu cu
+        $off = @(foreach ($n in 'wuauserv', 'BITS', 'DoSvc', 'cryptsvc') { $w = Get-CimInstance Win32_Service -Filter "Name='$n'" -ErrorAction SilentlyContinue; if ($w -and $w.StartMode -eq 'Disabled') { $n } })
+        foreach ($n in $off) {
+            # DoSvc khong cho Set-Service sua, phai sua registry
+            try { Set-Service $n -StartupType Manual -ErrorAction Stop } catch { Set-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$n" -Name Start -Value 3 -ErrorAction SilentlyContinue }
+            Start-Service $n -ErrorAction SilentlyContinue
+        }
+        if ($off.Count) { Log "     Bat tam dich vu dang bi tat: $($off -join ', ')." }
+        Log '     Dang tai va cai tu Microsoft (khoang 70 MB). Phan tram co the dung lau mot cho, dung tat cua so.'
+        try { $code = Invoke-Dism '' }
+        finally { foreach ($n in $off) { Stop-Service $n -Force -ErrorAction SilentlyContinue; try { Set-Service $n -StartupType Disabled -ErrorAction Stop } catch { Set-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$n" -Name Start -Value 4 -ErrorAction SilentlyContinue } } }
+    }
+    if ($code -eq '0x00000000') { return 'Da cai .NET 3.5' }
+    if ($code -eq '0x00000BC2') { return 'Da cai .NET 3.5, can khoi dong lai may' }
+    switch -Regex ($code) {
+        '800F0906|80072EE7|80072EFD|80072EE2|8024402C|800F0950' { Why 'khong tai duoc file tu Microsoft. Kiem tra mang, roi chay lai.' }
+        '800F0954|800F0907|8024002E|8024500C' { Why 'may dang bi chinh sach chan tai tu Windows Update. May ca nhan: chay i/update chon muc khoi phuc. May cong ty: hoi quan tri mang.' }
+        '800F081F' { Why 'khong tim thay file nguon hop voi Windows nay. Cam USB cai Windows dung phien ban roi chay lai.' }
+        '80070422' { Why 'dich vu Windows Update dang bi tat. Mo services.msc bat lai Windows Update roi chay lai.' }
+        '80070005' { Why 'Windows khong cho ghi. Tam khoi dong lai may roi chay lai.' }
+        default { Why 'khoi dong lai may roi thu lai, hoac cam USB cai Windows dung phien ban de tool lay file tu do.' }
+    }
+    return "Cai khong thanh cong (ma $code)"
+}
+
 function Install-App($App) {
+    if ($App.Net35) { return (Install-Net35 $App) }
     if ($App.Lenh) {
         if ($App.Can -and -not (Get-Installed $App)) { Why 'may chua co ONLYOFFICE. Tich muc ONLYOFFICE (cai moi), muc do da gom ca phan tinh chinh.'; return 'Chua lam: may chua co ONLYOFFICE' }
         Open-Window $App.Lenh "$($App.Name) - May tinh Tuan Duong"
@@ -331,11 +396,11 @@ function Main {
         foreach ($a in $r.Items) {
             Write-Host ''; Log "  $($a.Name)" 'White'
             try {
-                if ($r.Do -eq 'tai' -and $a.Lenh) { Why 'muc nay chi cai truc tiep. Chon Tai va cai dat.'; $t = 'Khong co ban tai ve rieng' }
+                if ($r.Do -eq 'tai' -and ($a.Lenh -or $a.Net35)) { Why 'muc nay chi cai truc tiep. Chon Tai va cai dat.'; $t = 'Khong co ban tai ve rieng' }
                 elseif ($r.Do -eq 'tai') {
                     $p = @(Get-App $a $Folder)[-1]
                     if ($p) { $t = 'Da tai' } else { Start-Process $a.Page; Why 'khong tai tu dong duoc, da mo trang chinh hang de ban tai tay.'; $t = 'Chua tai duoc, da mo trang tai' }
-                } else { $t = @(Install-App $a)[-1]; if ($t -like 'Da cai*') { $v = Get-Installed $a; if ($v -and $v -ne 'da co') { $t += ", phien ban $v" } }; if ($a.Vi -and (Get-Installed $a)) { $t += ", $(@(Set-ChromeVi)[-1])" } }
+                } else { $t = @(Install-App $a)[-1]; if ($t -like 'Da cai*' -and -not $a.Net35) { $v = Get-Installed $a; if ($v -and $v -ne 'da co') { $t += ", phien ban $v" } }; if ($a.Vi -and (Get-Installed $a)) { $t += ", $(@(Set-ChromeVi)[-1])" } }
             } catch { $t = "Loi: $($_.Exception.Message)"; Log "     $t" 'Yellow' }
             $c = 'Yellow'; if ($t -like 'Da *') { $c = 'Green' }
             Write-Host "     => $t" -ForegroundColor $c
