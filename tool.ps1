@@ -37,6 +37,10 @@ $Apps = @(
         Tim = $(if ($Is64) { '/rar/winrar-x64-(\d+)\.exe' } else { '' }); Url = @(); Note = 'dung thu 40 ngay, sau do can mua ban quyen' }
     [pscustomobject]@{ Name = 'Coc Coc'; File = 'CocCocSetup.exe'; Arg = '/silent /install'; Ky = 'Coc ?Coc|C\u1ED1c C\u1ED1c|C\u1ED0C C\u1ED0C'; Reg = '^(Coc ?Coc|C\u1ED1c C\u1ED1c|CocCoc)'; Winget = ''; Page = 'https://coccoc.com/download'
         Url = @($(if ($Is64) { 'https://files.coccoc.com/browser/x64/coccoc_standalone_vi.exe'; 'https://files2.coccoc.com/browser/x64/coccoc_vi_machine.exe'; 'https://files.coccoc.com/browser/x64/coccoc_standalone_en.exe' })); Note = '' }
+    # Kho: goi zip chay khong can cai; link va ma SHA-256 ban moi nhat lay tu kho winget cua Microsoft, Url / Sha la ban du phong
+    [pscustomobject]@{ Name = 'Update Time'; File = 'UpdateTime.zip'; Kho = 'manifests/s/sordum/UpdateTime'; Id = 'sordum.UpdateTime'; Host = 'www.sordum.org'
+        Thu = 'UpdateTime'; Exe = $(if ($Is64) { 'UpdateTime_x64.exe' } else { 'UpdateTime.exe' }); Page = 'https://www.sordum.org/downloads/?st-update-time'
+        Url = 'https://www.sordum.org/files/download/update-time/UpdateTime.zip'; Sha = 'BC0719862B441F34B4E54B120986DAC324C32D68D38E4EB9A8BDD36E3ED6F855'; Note = 'chinh dung ngay gio, mien phi' }
 )
 
 function Get-ErrWhy([string]$Text) {
@@ -70,6 +74,11 @@ function Why([string]$Text) { Write-Host "        Giai thich: $Text" -Foreground
 
 function Get-Installed($App) {
     # Phien ban dang co tren may, rong neu chua cai
+    if ($App.Kho) {
+        $x = Join-Path (Join-Path $env:ProgramFiles $App.Thu) $App.Exe
+        if (-not (Test-Path -LiteralPath $x)) { return '' }
+        $v = "$((Get-Item -LiteralPath $x).VersionInfo.FileVersion)".Trim(); if ($v) { return $v } else { return 'da co' }
+    }
     foreach ($k in 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*') {
         foreach ($x in @(Get-ItemProperty $k -ErrorAction SilentlyContinue)) {
             if ("$($x.DisplayName)" -match $App.Reg) { if ($x.DisplayVersion) { return "$($x.DisplayVersion)" } else { return 'da co' } }
@@ -121,8 +130,39 @@ function Find-Url($App) {
     } catch { Log "     Khong doc duoc trang cua hang: $($_.Exception.Message)" 'Yellow' }
 }
 
+function Get-ZipApp($App, [string]$Dir) {
+    # Tai goi zip, doi chieu ma SHA-256, giai nen. Tra ve thu muc chua chuong trinh, rong neu khong duoc
+    $url = $App.Url; $sha = $App.Sha
+    try {
+        $v = @(Invoke-RestMethod "https://api.github.com/repos/microsoft/winget-pkgs/contents/$($App.Kho)" -TimeoutSec 20 -ErrorAction Stop | ForEach-Object { $_ } | Where-Object { "$($_.name)" -match '^\d+(\.\d+)+$' } | Sort-Object { [version]$_.name } -Descending)[0].name
+        if ($v) {
+            $y = "$((Invoke-WebRequest "https://raw.githubusercontent.com/microsoft/winget-pkgs/master/$($App.Kho)/$v/$($App.Id).installer.yaml" -UseBasicParsing -TimeoutSec 20 -ErrorAction Stop).Content)"
+            $u = [regex]::Match($y, 'InstallerUrl:\s*(\S+)').Groups[1].Value; $h = [regex]::Match($y, 'InstallerSha256:\s*([0-9A-Fa-f]{64})').Groups[1].Value
+            if ($h -and $u -match ('^https://' + [regex]::Escape($App.Host) + '/')) { $url = $u; $sha = $h; Log "     Ban moi nhat: $v" }
+        }
+    } catch { Log '     Khong hoi duoc ban moi nhat, dung ban da ghi san trong tool.' }
+    [void](New-Item -ItemType Directory -Path $Dir -Force); [void](New-Item -ItemType Directory -Path $Work -Force)
+    $zip = Join-Path $Work $App.File; $tmp = Join-Path $Work ($App.Thu + '_zip')
+    try { Save-File $url $zip } catch { Write-Host ''; $m = $_.Exception.Message; if ($_.Exception.InnerException) { $m = $_.Exception.InnerException.Message }; Log "     Tai loi: $m" 'Yellow'; return '' }
+    if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $sha) {
+        Log '     File tai ve khong khop ma SHA-256, khong dung.' 'Yellow'; Why 'trang cua hang chan tai tu dong, hoac hang vua ra ban moi hon ma kho cua Microsoft chua cap nhat.'
+        Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue; return ''
+    }
+    Log '     Ma SHA-256 khop voi kho cua Microsoft.'
+    Expand-Archive -LiteralPath $zip -DestinationPath $tmp -Force
+    $exe = @(Get-ChildItem -LiteralPath $tmp -Recurse -File | Where-Object { $_.Name -eq $App.Exe })[0]
+    if (-not $exe) { Log "     Khong thay $($App.Exe) trong goi." 'Yellow'; Why 'hang da doi ten file ben trong goi.'; return '' }
+    $to = Join-Path $Dir $App.Thu; [void](New-Item -ItemType Directory -Path $to -Force)
+    foreach ($f in @(Get-ChildItem -LiteralPath $exe.DirectoryName)) {
+        if ($f.Extension -eq '.ini' -and (Test-Path -LiteralPath (Join-Path $to $f.Name))) { continue }   # giu cai dat cu
+        Copy-Item -LiteralPath $f.FullName -Destination $to -Recurse -Force
+    }
+    return $to
+}
+
 function Get-App($App, [string]$Dir) {
     # Tra ve duong dan bo cai, rong neu khong tai duoc
+    if ($App.Kho) { return (Get-ZipApp $App $Dir) }
     [void](New-Item -ItemType Directory -Path $Dir -Force)
     $path = Join-Path $Dir $App.File
     foreach ($u in @(@(Find-Url $App) + @($App.Url) | Where-Object { $_ })) {
@@ -134,6 +174,17 @@ function Get-App($App, [string]$Dir) {
 }
 
 function Install-App($App) {
+    if ($App.Kho) {
+        $dir = @(Get-ZipApp $App $env:ProgramFiles)[-1]
+        if (-not $dir) { Start-Process $App.Page; Why 'khong tai tu dong duoc, da mo trang chinh hang de ban tai tay.'; return 'Chua cai, da mo trang tai' }
+        $exe = Join-Path $dir $App.Exe; $icon = ''
+        try {
+            $k = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) "$($App.Name).lnk"))
+            $k.TargetPath = $exe; $k.WorkingDirectory = $dir; $k.Save(); $icon = ' va tao bieu tuong ngoai Desktop'
+        } catch { Log "     Khong tao duoc bieu tuong ngoai Desktop. Mo file: $exe" 'Yellow' }
+        Start-Process $exe
+        return "Da cai, da mo chuong trinh$icon"
+    }
     $path = @(Get-App $App $Work)[-1]
     if ($path) {
         Log '     Dang cai...'
