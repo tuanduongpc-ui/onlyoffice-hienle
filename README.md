@@ -96,6 +96,8 @@ irm https://tuanduongpc.com/i/tool | iex
 
 Tích phần mềm cần dùng rồi chọn **Tải và cài đặt** hoặc **Chỉ tải về Desktop**. Công cụ lấy bản mới nhất từ trang chính hãng và chỉ cài khi file có chữ ký số hợp lệ. TreeSize Free miễn phí cho cá nhân, dùng trong công ty cần mua bản quyền. WinRAR là bản dùng thử, hết hạn cần mua bản quyền.
 
+Update Time tự chạy ngầm mỗi lần mở máy để chỉnh lại ngày giờ (lịch `TuanDuong - Update Time` trong Task Scheduler), chỉnh xong thì tự tắt.
+
 EVKey được đặt trong `C:\Program Files\EvKey`, có biểu tượng ngoài Desktop và tự chạy cùng Windows bằng quyền admin. Chứng chỉ ký số của EVKey do tác giả tự tạo, nên công cụ đối chiếu dấu vân tay chứng chỉ trước khi cài.
 
 ## Tinh chỉnh Windows 10/11 sau khi cài

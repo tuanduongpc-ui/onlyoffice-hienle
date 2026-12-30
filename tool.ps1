@@ -48,7 +48,7 @@ $Apps = @(
     # Kho: goi zip chay khong can cai; link va ma SHA-256 ban moi nhat lay tu kho winget cua Microsoft, Url / Sha la ban du phong
     [pscustomobject]@{ Name = 'Update Time'; File = 'UpdateTime.zip'; Kho = 'manifests/s/sordum/UpdateTime'; Id = 'sordum.UpdateTime'; Host = 'www.sordum.org'
         Thu = 'UpdateTime'; Exe = $(if ($Is64) { 'UpdateTime_x64.exe' } else { 'UpdateTime.exe' }); Page = 'https://www.sordum.org/downloads/?st-update-time'
-        Url = 'https://www.sordum.org/files/download/update-time/UpdateTime.zip'; Sha = 'BC0719862B441F34B4E54B120986DAC324C32D68D38E4EB9A8BDD36E3ED6F855'; Note = 'chinh dung ngay gio, mien phi' }
+        Url = 'https://www.sordum.org/files/download/update-time/UpdateTime.zip'; Sha = 'BC0719862B441F34B4E54B120986DAC324C32D68D38E4EB9A8BDD36E3ED6F855'; Khoi = '/U /W:360'; Note = 'chinh dung ngay gio, tu chay cung Windows' }
     # Thanh phan Windows, cai bang DISM (Windows 11 tu 26H1 dung bo cai rieng cua Microsoft, xem Install-Net35)
     [pscustomobject]@{ Name = '.NET Framework 3.5'; Net35 = $true; Ky = 'O=Microsoft Corporation'; Page = 'https://learn.microsoft.com/dotnet/framework/install/dotnet-35-windows-11'; Note = 'gom ca 2.0 va 3.0, cho phan mem cu' }
     # Lenh: file .ps1 cua bo cong cu, chay trong cua so rieng, xep cuoi de khong tranh nhau voi bo cai khac
@@ -314,6 +314,27 @@ function Set-Ini([string]$File, [string]$Section, [string]$Key, [string]$Value) 
     if (-not [TuanDuong.Ini]::WritePrivateProfileString($Section, $Key, $Value, $File)) { throw "Khong ghi duoc $File" }
 }
 
+function Set-AutoRun($App, [string]$Exe) {
+    # Chay ngam bang tai khoan SYSTEM khi mo may va khi dang nhap: khong hoi Yes / No, tai khoan thuong van chinh duoc gio.
+    # Khong dung dich vu cua hang (/SI): co nguoi bao no khong chay sau khi Tat may roi mo lai (Fast Startup)
+    $xml = @"
+<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <Triggers><BootTrigger><Enabled>true</Enabled></BootTrigger><LogonTrigger><Enabled>true</Enabled></LogonTrigger></Triggers>
+  <Principals><Principal id="Author"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <ExecutionTimeLimit>PT10M</ExecutionTimeLimit>
+  </Settings>
+  <Actions Context="Author"><Exec><Command>"$([Security.SecurityElement]::Escape($Exe))"</Command><Arguments>$($App.Khoi)</Arguments></Exec></Actions>
+</Task>
+"@
+    try { [void](Register-ScheduledTask -TaskName "TuanDuong - $($App.Name)" -Xml $xml -Force -ErrorAction Stop); return $true }
+    catch { Log "     Khong tao duoc lich khoi dong: $($_.Exception.Message)" 'Yellow'; return $false }
+}
+
 function Install-EVKey($App) {
     $cu = ''
     foreach ($p in @(Get-Process EVKey64, EVKey32, EVKeyArm64 -ErrorAction SilentlyContinue)) { Log '     Dong EVKey dang chay.'; $cu = "$($p.Path)"; Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; [void]$p.WaitForExit(5000) }
@@ -388,8 +409,10 @@ function Install-App($App) {
             $k = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) "$($App.Name).lnk"))
             $k.TargetPath = $exe; $k.WorkingDirectory = $dir; $k.Save(); $icon = ' va tao bieu tuong ngoai Desktop'
         } catch { Log "     Khong tao duoc bieu tuong ngoai Desktop. Mo file: $exe" 'Yellow' }
+        $chay = ''
+        if ($App.Khoi) { if (@(Set-AutoRun $App $exe)[-1]) { $chay = ', tu chay cung Windows' } else { $chay = ', CHUA dat duoc tu chay cung Windows' } }
         Start-Process $exe
-        return "Da cai, da mo chuong trinh$icon"
+        return "Da cai, da mo chuong trinh$icon$chay"
     }
     $path = @(Get-App $App $Work)[-1]
     if ($path) {
