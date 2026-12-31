@@ -51,6 +51,9 @@ $Apps = @(
         Url = 'https://www.sordum.org/files/download/update-time/UpdateTime.zip'; Sha = 'BC0719862B441F34B4E54B120986DAC324C32D68D38E4EB9A8BDD36E3ED6F855'; Khoi = '/U /W:360'; Note = 'chinh dung ngay gio, tu chay cung Windows' }
     # Thanh phan Windows, cai bang DISM (Windows 11 tu 26H1 dung bo cai rieng cua Microsoft, xem Install-Net35)
     [pscustomobject]@{ Name = '.NET Framework 3.5'; Net35 = $true; Ky = 'O=Microsoft Corporation'; Page = 'https://learn.microsoft.com/dotnet/framework/install/dotnet-35-windows-11'; Note = 'gom ca 2.0 va 3.0, cho phan mem cu' }
+    # Odt: ma san pham trong bo cai Office cua Microsoft (Office Deployment Tool), xem Install-Office. Chi cai, khong kich hoat thay
+    [pscustomobject]@{ Name = 'Office Home and Business 2024'; Odt = 'HomeBusiness2024Retail'; File = 'setup.exe'; Ky = 'O=Microsoft Corporation'; Page = 'https://setup.office.com/'
+        Url = @('https://officecdn.microsoft.com/pr/wsus/setup.exe'); Note = 'can key ban quyen' }
     # Lenh: file .ps1 cua bo cong cu, chay trong cua so rieng, xep cuoi de khong tranh nhau voi bo cai khac
     [pscustomobject]@{ Name = 'ONLYOFFICE'; Lenh = 'office.ps1'; Reg = '^ONLYOFFICE'; Page = 'https://www.onlyoffice.com/download-desktop.aspx'; Note = 'cai moi, tieng Viet, kem bo HienLe' }
     [pscustomobject]@{ Name = 'Tinh chinh ONLYOFFICE da cai san'; Lenh = 'cai.ps1'; Can = $true; Reg = '^ONLYOFFICE'; Page = 'https://www.onlyoffice.com/download-desktop.aspx'; Note = 'chi them bo HienLe' }
@@ -59,6 +62,7 @@ $Apps = @(
 function Get-ErrWhy([string]$Text) {
     # Thong bao loi tieng Anh cua Windows / .NET -> nguyen nhan va cach xu ly
     switch -Regex ($Text) {
+        'chi con trong \d+ GB'  { return 'O dia gan day. Don bot (dung TreeSize Free de xem thu muc nao nang) roi chay lai.' }
         '\(404\)'                { return 'Hang da go hoac doi link nay. Tai goi tu trang ho tro cua hang.' }
         '\((401|403)\)'          { return 'May chu tu choi cho tai. Thu lai sau, hoac tai tu trang ho tro cua hang.' }
         '\((429|5\d\d)\)'        { return 'May chu dang qua tai hoac bao tri. Cho vai phut roi thu lai.' }
@@ -93,12 +97,20 @@ function Open-Window([string]$File, [string]$Title, [string]$Pre = '') {
     Start-Process "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "`"$cmd`""
 }
 
+function Get-C2R {
+    # Office doi moi (Click-to-Run) dang co tren may
+    $x = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\Configuration' -ErrorAction SilentlyContinue
+    $v = "$($x.VersionToReport)"; if (-not $v) { $v = 'da co' }
+    return [pscustomobject]@{ Id = @("$($x.ProductReleaseIds)".Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ }); Ver = $v; Bit = $(if ("$($x.Platform)" -eq 'x86') { '32' } elseif ("$($x.Platform)") { '64' } else { '' }) }
+}
+
 function Get-Installed($App) {
     # Phien ban dang co tren may, rong neu chua cai
     if ($App.Net35) {
         $x = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v3.5' -ErrorAction SilentlyContinue
         if ($x -and $x.Install -eq 1) { return "$($x.Version)" } else { return '' }
     }
+    if ($App.Odt) { $c = Get-C2R; if ($c.Id -contains $App.Odt) { return $c.Ver } else { return '' } }
     if ($App.Kho -or $App.Van) {
         $x = @(Get-ChildItem -LiteralPath (Join-Path $env:ProgramFiles $App.Thu) -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $App.Exe })[0]
         if (-not $x) { return '' }
@@ -386,7 +398,74 @@ function Install-EVKey($App) {
     return 'Da cai, da mo EVKey bang quyen admin, co bieu tuong Desktop va tu chay cung Windows'
 }
 
+function New-OfficeXml($App, [string]$File, [string]$Bit, [string[]]$Go, [bool]$GoMsi) {
+    # Hoi ngon ngu roi ghi file cau hinh cho bo cai cua Microsoft
+    $en = "$(Read-Host '     Ngon ngu Office: Enter = tieng Viet (kem tieng Anh), E = chi tieng Anh')".Trim() -eq 'E'
+    $l = '<Language ID="en-us" />'; if (-not $en) { $l = '<Language ID="vi-vn" />' + $l }
+    $x = "<Configuration><Add OfficeClientEdition=`"$Bit`" Channel=`"Current`"><Product ID=`"$($App.Odt)`">$l</Product></Add>"
+    if ($Go.Count) { $x += '<Remove>' + (@($Go | ForEach-Object { "<Product ID=`"$_`" />" }) -join '') + '</Remove>' }
+    if ($GoMsi) { $x += '<RemoveMSI />' }
+    [IO.File]::WriteAllText($File, $x + '<Updates Enabled="TRUE" /><Display Level="Full" /></Configuration>')
+}
+function Test-Disk([string]$Path, [int]$Gb) {
+    $d = New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($Path)); $f = [math]::Floor($d.AvailableFreeSpace / 1GB)
+    if ($f -lt $Gb) { throw "o $($d.Name) chi con trong $f GB, can it nhat $Gb GB" }
+}
+
+function Install-Office($App) {
+    $have = Get-Installed $App; if ($have) { return "Da co san $have, khong can cai" }
+    Test-Disk "$env:SystemDrive\" 10
+    $c = Get-C2R
+    # Visio, Project mua rieng dung chung duoc nen giu lai. Bo Office khac phai go, neu khong hai bo tranh nhau ban quyen
+    $go = @($c.Id | Where-Object { $_ -notmatch '^(Visio|Project)' }); $giu = @($c.Id | Where-Object { $_ -match '^(Visio|Project)' })
+    $msi = @(foreach ($k in 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Office1*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Office1*') {
+        Get-ItemProperty $k -ErrorAction SilentlyContinue | Where-Object { "$($_.PSChildName)" -match '^Office1[2456]\.' -and $_.DisplayName } | ForEach-Object { "$($_.DisplayName)" } })
+    if ($go.Count -or $msi.Count) {
+        Log "     May dang co Office khac: $(@($go + $msi) -join ', ')" 'Yellow'
+        Why 'phai go bo cu moi cai duoc 2024. File Word, Excel van con. Ban Office kem theo may (OEM) hoac Microsoft 365 da mua thi nho kiem tra tai khoan Microsoft truoc, vi go xong co the phai dang nhap lai moi dung lai duoc.'
+        if ($msi.Count) { Why 'bo cu doi 2016 tro ve truoc se bi go het, gom ca Visio va Project cung doi.' }
+        if ("$(Read-Host '     Go bo cu va cai Office 2024? Go C roi Enter de dong y, Enter de bo qua')".Trim() -ne 'C') { return 'Chua cai, giu nguyen Office dang co' }
+    }
+    $mo = @(Get-Process winword, excel, powerpnt, outlook, onenote, msaccess, visio, winproj -ErrorAction SilentlyContinue)
+    if ($mo.Count) { Log '     Word, Excel, Outlook hoac phan mem Office khac dang mo.' 'Yellow'; [void](Read-Host '     Luu file va dong lai, roi bam Enter') }
+    $bit = '32'; if ($Is64) { $bit = '64' }; if ($giu.Count -and $c.Bit) { $bit = $c.Bit }      # phai cung 32 / 64 bit voi Visio, Project dang co
+    $dir = Join-Path $Work 'office'; $exe = @(Get-App $App $dir)[-1]
+    if (-not $exe) { Start-Process $App.Page; Why 'khong tai duoc bo cai, da mo trang cua Microsoft: dang nhap roi tai Office tu do.'; return 'Chua cai, da mo trang tai' }
+    $xml = Join-Path $dir 'cauhinh.xml'; New-OfficeXml $App $xml $bit $go ($msi.Count -gt 0)
+    Log '     Dang tai va cai tu Microsoft (vai GB, tuy mang co the 10 - 60 phut). Theo doi o cua so Office, dung tat cua so nay.'
+    $p = Start-Process $exe -ArgumentList '/configure', "`"$xml`"" -PassThru; $null = $p.Handle; $p.WaitForExit()
+    Start-Sleep -Seconds 3
+    if (Get-Installed $App) {
+        Why 'kich hoat: mo Word, dang nhap tai khoan Microsoft da gan key. Key moi chua dung thi nhap truoc o https://setup.office.com. Key chi gan duoc vao mot tai khoan, nen dung tai khoan cua khach.'
+        $t = 'Da cai'; if ($p.ExitCode -in 3010, 1641) { $t += ', can khoi dong lai may' }; return $t
+    }
+    switch ($p.ExitCode) {
+        17002 { Why 'viec cai bi huy, hoac co phan mem Office dang mo. Dong het Word, Excel, Outlook roi chay lai.' }
+        17004 { Why 'bo cai khong nhan cau hinh hoac chu ky file. Kiem tra ngay gio cua may roi chay lai.' }
+        default { Why 'thuong do mang ngat giua chung, dang co phan mem khac cai dat, hoac Office cu go chua sach. Khoi dong lai may roi chay lai.' }
+    }
+    return "Cai khong thanh cong (ma $($p.ExitCode))"
+}
+
+function Save-Office($App) {
+    # Tai tron bo ve Desktop de chep vao USB, cai duoc cho nhieu may
+    $dir = Join-Path $Folder 'Office2024'; Test-Disk $Folder 8
+    $exe = @(Get-App $App $dir)[-1]; if (-not $exe) { return '' }
+    $bit = '32'; if ($Is64) { $bit = '64' }
+    $xml = Join-Path $dir 'cauhinh.xml'; New-OfficeXml $App $xml $bit @() $false
+    [IO.File]::WriteAllText((Join-Path $dir 'Cai Office 2024.cmd'), "@echo off`r`necho Go Office cu trong Control Panel truoc khi cai.`r`npause`r`ncd /d `"%~dp0`"`r`nsetup.exe /configure cauhinh.xml`r`nif errorlevel 1 echo Cai khong thanh cong, ma loi %errorlevel%. Bam chuot phai vao file nay, chon Run as administrator.`r`npause`r`n")
+    Log '     Dang tai tron bo tu Microsoft (vai GB), dung tat cua so.'
+    $p = Start-Process $exe -ArgumentList '/download', "`"$xml`"" -WorkingDirectory $dir -PassThru; $null = $p.Handle
+    $gb = { [math]::Round((@(Get-ChildItem -LiteralPath $dir -Recurse -File -ErrorAction SilentlyContinue) | Measure-Object Length -Sum).Sum / 1GB, 2) }
+    while (-not $p.WaitForExit(5000)) { Write-Host "`r     Da tai $(& $gb) GB   " -NoNewline }
+    Write-Host "`r     Da tai $(& $gb) GB   "
+    if ($p.ExitCode) { Log "     Bo tai cua Microsoft bao loi (ma $($p.ExitCode))." 'Yellow'; Why 'thuong do mang ngat giua chung. Chay lai, phan da tai se duoc dung tiep.'; return '' }
+    Log '     Chep ca thu muc Office2024 vao USB, tren may can cai chay file Cai Office 2024.cmd bang Run as administrator.' 'White'
+    return $dir
+}
+
 function Install-App($App) {
+    if ($App.Odt) { return (Install-Office $App) }
     if ($App.Van) { return (Install-EVKey $App) }
     if ($App.Net35) { return (Install-Net35 $App) }
     if ($App.Lenh) {
@@ -452,11 +531,11 @@ function Show-Picker($List) {
         Add-Type -AssemblyName System.Windows.Forms, System.Drawing -ErrorAction Stop
         $f = New-Object Windows.Forms.Form
         $f.Text = 'Tai phan mem - May tinh Tuan Duong'; $f.StartPosition = 'CenterScreen'; $f.FormBorderStyle = 'FixedDialog'; $f.MaximizeBox = $false
-        $f.Font = New-Object Drawing.Font('Segoe UI', 11); $f.ClientSize = New-Object Drawing.Size(720, (130 + 42 * $List.Count)); $f.TopMost = $true
+        $f.Font = New-Object Drawing.Font('Segoe UI', 11); $f.ClientSize = New-Object Drawing.Size(720, (130 + 36 * $List.Count)); $f.TopMost = $true
         $l = New-Object Windows.Forms.Label; $l.Text = 'Tich phan mem can cai (luon lay ban moi nhat tu trang chinh hang):'; $l.AutoSize = $true; $l.Location = New-Object Drawing.Point(20, 16); $f.Controls.Add($l)
         $box = @(); $y = 50
         foreach ($a in $List) {
-            $c = New-Object Windows.Forms.CheckBox; $c.Text = $a.Text; $c.Location = New-Object Drawing.Point(28, $y); $c.Size = New-Object Drawing.Size(670, 34); $f.Controls.Add($c); $box += $c; $y += 42
+            $c = New-Object Windows.Forms.CheckBox; $c.Text = $a.Text; $c.Location = New-Object Drawing.Point(28, $y); $c.Size = New-Object Drawing.Size(670, 32); $f.Controls.Add($c); $box += $c; $y += 36
         }
         $x = 20
         foreach ($b in @(@('Tai va cai dat', 'OK', 170), @('Chi tai ve Desktop', 'Yes', 180), @('Tinh chinh Windows', 'Retry', 180), @('Thoat', 'Cancel', 110))) {
@@ -503,7 +582,7 @@ function Main {
             try {
                 if ($r.Do -eq 'tai' -and ($a.Lenh -or $a.Net35)) { Why 'muc nay chi cai truc tiep. Chon Tai va cai dat.'; $t = 'Khong co ban tai ve rieng' }
                 elseif ($r.Do -eq 'tai') {
-                    $p = @(Get-App $a $Folder)[-1]
+                    if ($a.Odt) { $p = @(Save-Office $a)[-1] } else { $p = @(Get-App $a $Folder)[-1] }
                     if ($p) { $t = 'Da tai' } else { Start-Process $a.Page; Why 'khong tai tu dong duoc, da mo trang chinh hang de ban tai tay.'; $t = 'Chua tai duoc, da mo trang tai' }
                 } else { $t = @(Install-App $a)[-1]; if ($t -like 'Da cai*' -and -not $a.Net35) { $v = Get-Installed $a; if ($v -and $v -ne 'da co') { $t += ", phien ban $v" } }; if ($a.Vi -and (Get-Installed $a)) { $t += ", $(@(Set-ChromeVi)[-1])" } }
             } catch { $t = "Loi: $($_.Exception.Message)"; Log "     $t" 'Yellow' }
