@@ -49,6 +49,11 @@ $Apps = @(
     [pscustomobject]@{ Name = 'Update Time'; File = 'UpdateTime.zip'; Kho = 'manifests/s/sordum/UpdateTime'; Id = 'sordum.UpdateTime'; Host = 'www.sordum.org'
         Thu = 'UpdateTime'; Exe = $(if ($Is64) { 'UpdateTime_x64.exe' } else { 'UpdateTime.exe' }); Page = 'https://www.sordum.org/downloads/?st-update-time'
         Url = 'https://www.sordum.org/files/download/update-time/UpdateTime.zip'; Sha = 'BC0719862B441F34B4E54B120986DAC324C32D68D38E4EB9A8BDD36E3ED6F855'; Khoi = '/U /W:360'; Note = 'chinh dung ngay gio, tu chay cung Windows' }
+    # Chay: ban portable, tai ve chay luon, tat di thi tu xoa. Tim: so phien ban va ma SHA-256 trong bang cua hang; Ver / Sha la ban du phong
+    [pscustomobject]@{ Name = 'CPU-Z'; Chay = 'cpuz_x{0}.exe'; Ky = 'CPUID|Microsoft Windows Hardware Compatibility Publisher'; Tim = 'cpu-z_(\d+(?:\.\d+)+)-en\.zip\s*:\s*([0-9A-Fa-f]{64})'; Page = 'https://www.cpuid.com/softwares/cpu-z.html'
+        Url = 'https://download.cpuid.com/cpu-z/cpu-z_{0}-en.zip'; Ver = '3.02.1'; Sha = 'EED42DAB7B8BD8A9B27AB7AEDF4AB14D313BD6C9BBEED370B2EB0555B34FAF18'; Note = 'xem CPU, RAM, mainboard' }
+    [pscustomobject]@{ Name = 'HWMonitor'; Chay = 'HWMonitor_x{0}.exe'; Ky = 'CPUID|Microsoft Windows Hardware Compatibility Publisher'; Tim = 'hwmonitor_(\d+(?:\.\d+)+)\.zip\s*:\s*([0-9A-Fa-f]{64})'; Page = 'https://www.cpuid.com/softwares/hwmonitor.html'
+        Url = 'https://download.cpuid.com/hwmonitor/hwmonitor_{0}.zip'; Ver = '1.69'; Sha = '496EF0AC85ACBBB659B683B20603A8962AE6CB016F90DBE6ADBEC11A8EC41982'; Note = 'xem nhiet do, dien ap, quat' }
     # Thanh phan Windows, cai bang DISM (Windows 11 tu 26H1 dung bo cai rieng cua Microsoft, xem Install-Net35)
     [pscustomobject]@{ Name = '.NET Framework 3.5'; Net35 = $true; Ky = 'O=Microsoft Corporation'; Page = 'https://learn.microsoft.com/dotnet/framework/install/dotnet-35-windows-11'; Note = 'gom ca 2.0 va 3.0, cho phan mem cu' }
     # Odt: ma san pham trong bo cai Office cua Microsoft (Office Deployment Tool), xem Install-Office. Chi cai, khong kich hoat thay
@@ -110,6 +115,7 @@ function Get-Installed($App) {
         $x = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v3.5' -ErrorAction SilentlyContinue
         if ($x -and $x.Install -eq 1) { return "$($x.Version)" } else { return '' }
     }
+    if ($App.Chay) { return '' }
     if ($App.Odt) { $c = Get-C2R; if ($c.Id -contains $App.Odt) { return $c.Ver } else { return '' } }
     if ($App.Kho -or $App.Van) {
         $x = @(Get-ChildItem -LiteralPath (Join-Path $env:ProgramFiles $App.Thu) -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $App.Exe })[0]
@@ -216,6 +222,7 @@ function Get-ZipApp($App, [string]$Dir) {
 function Get-App($App, [string]$Dir) {
     # Tra ve duong dan bo cai, rong neu khong tai duoc
     if ($App.Kho -or $App.Van) { return (Get-ZipApp $App $Dir) }
+    if ($App.Chay) { return (Get-Portable $App (Join-Path $Dir $App.Name)) }
     [void](New-Item -ItemType Directory -Path $Dir -Force)
     $path = Join-Path $Dir $App.File
     foreach ($u in @(@(Find-Url $App) + @($App.Url) | Where-Object { $_ })) {
@@ -464,7 +471,63 @@ function Save-Office($App) {
     return $dir
 }
 
+function Get-Portable($App, [string]$Dir) {
+    # Tai ban portable, kiem tra roi giai nen vao $Dir. Tra ve file chay, rong neu khong duoc
+    if ($EvExe -eq 'EVKeyArm64.exe') { Why 'may nay dung chip ARM, can ban ARM64 rieng tren trang cua hang.'; return '' }
+    $ver = $App.Ver; $sha = $App.Sha; $script:Doc = $false
+    try {
+        $t = Invoke-WebRequest 'https://download.cpuid.com/checksum.txt' -UseBasicParsing -UserAgent $Agent -TimeoutSec 20 -ErrorAction Stop
+        $t = $t.Content; if ($t -is [byte[]]) { $t = [Text.Encoding]::ASCII.GetString($t) }
+        $m = @([regex]::Matches("$t", $App.Tim) | Sort-Object { [version]$_.Groups[1].Value } -Descending)[0]
+        if ($m) { $ver = $m.Groups[1].Value; $sha = $m.Groups[2].Value; Log "     Ban moi nhat: $ver" }
+    } catch { Log '     Khong hoi duoc ban moi nhat, dung ban da ghi san trong tool.' }
+    [void](New-Item -ItemType Directory -Path $Work -Force); $zip = Join-Path $Work "$($App.Name).zip"; $tmp = Join-Path $Work "$($App.Name)_zip"
+    try { Save-File ($App.Url -f $ver) $zip } catch { Write-Host ''; $m = $_.Exception.Message; if ($_.Exception.InnerException) { $m = $_.Exception.InnerException.Message }; Log "     Tai loi: $m" 'Yellow'; return '' }
+    if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $sha) { Log '     File tai ve khong khop ma SHA-256 cua hang, khong dung.' 'Red'; Why 'file tai bi loi, hoac file tren trang da bi thay. Dung tai tay, thu lai sau.'; $script:Doc = $true; return '' }
+    Expand-Archive -LiteralPath $zip -DestinationPath $tmp -Force
+    # Thang 4/2026 trang cpuid.com tung bi hack: file chay van that nhung kem mot DLL doc. Vi vay moi file chuong trinh deu phai co chu ky cua hang
+    foreach ($f in @(Get-ChildItem -LiteralPath $tmp -Recurse -File -Force)) {
+        $b = New-Object byte[] 2; $h = [IO.File]::OpenRead($f.FullName); try { [void]$h.Read($b, 0, 2) } finally { $h.Close() }
+        if ($f.Extension -notin '.exe', '.dll', '.sys' -and -not ($b[0] -eq 0x4D -and $b[1] -eq 0x5A)) { continue }
+        $k = Get-AuthenticodeSignature -LiteralPath $f.FullName
+        if ("$($k.Status)" -ne 'Valid' -or "$($k.SignerCertificate.Subject)" -notmatch $App.Ky) { Log "     $($f.Name) khong co chu ky cua hang, khong chay." 'Red'; Why 'goi tai ve co the da bi cai them ma doc. Dung tai tay, thu lai sau vai ngay.'; $script:Doc = $true; return '' }
+    }
+    Log "     Ma SHA-256 va chu ky so hop le."
+    $bit = '32'; if ($Is64) { $bit = '64' }
+    $ds = @(Get-ChildItem -LiteralPath $tmp -Recurse -File -Filter '*.exe')
+    $exe = @(@($ds | Where-Object { $_.Name -eq ($App.Chay -f $bit) }) + @($ds | Where-Object { $_.Name -match "$bit\.exe`$" }) + $(if ($ds.Count -eq 1) { $ds }) | Where-Object { $_ })[0]
+    if (-not $exe) { Log "     Khong thay $($App.Chay -f $bit) trong goi." 'Yellow'; Why 'hang da doi ten file ben trong goi.'; return '' }
+    [void](New-Item -ItemType Directory -Path $Dir -Force)
+    foreach ($f in @(Get-ChildItem -LiteralPath $exe.DirectoryName)) { Copy-Item -LiteralPath $f.FullName -Destination $Dir -Recurse -Force }
+    $script:BanChay = $ver
+    return (Join-Path $Dir $exe.Name)
+}
+
+function Start-Portable($App) {
+    # Thu muc con sot lai tu lan truoc (may tat ngang), khong co gi dang chay ben trong thi xoa duoc
+    $run = @(Get-Process -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Path)" } | Where-Object { $_ })
+    foreach ($d in @(Get-ChildItem -LiteralPath $env:TEMP -Directory -Filter 'td_chay_*' -ErrorAction SilentlyContinue)) {
+        if (-not @($run | Where-Object { $_.StartsWith($d.FullName, 'OrdinalIgnoreCase') }).Count) { Remove-Item -LiteralPath $d.FullName -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    $id = 'td_chay_' + [Guid]::NewGuid().ToString('N'); $dir = Join-Path $env:TEMP $id
+    $exe = @(Get-Portable $App $dir)[-1]
+    if (-not $exe) {
+        if ($script:Doc) { return 'Khong chay: goi tai ve khong an toan' }
+        Start-Process $App.Page; Why 'da mo trang chinh hang de ban tai tay.'; return 'Chua chay, da mo trang tai'
+    }
+    $p = Start-Process $exe -WorkingDirectory $dir -PassThru
+    # Mot cua so an doi chuong trinh tat roi xoa. RunOnce xoa giup neu may tat ngang luc chuong trinh con mo
+    $ro = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce'
+    try { if (-not (Test-Path $ro)) { [void](New-Item $ro -Force) }; Set-ItemProperty $ro -Name $id -Value "cmd.exe /c rd /s /q `"$dir`"" -ErrorAction Stop } catch { }
+    $q = $dir.Replace("'", "''")
+    $cmd = "Wait-Process -Id $($p.Id) -ErrorAction SilentlyContinue; for (`$i = 0; `$i -lt 60 -and (Test-Path -LiteralPath '$q'); `$i++) { Start-Sleep -Seconds 2; Remove-Item -LiteralPath '$q' -Recurse -Force -ErrorAction SilentlyContinue }; Remove-Item (Join-Path `$env:SystemRoot 'Temp\cpuz*') -Recurse -Force -ErrorAction SilentlyContinue; " +
+        "if (-not (Test-Path -LiteralPath '$q')) { Remove-ItemProperty '$ro' -Name '$id' -ErrorAction SilentlyContinue }"
+    Start-Process "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -WindowStyle Hidden -WorkingDirectory "$env:SystemRoot" -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "`"$cmd`""
+    return "Da mo $($App.Name) $($script:BanChay), tat chuong trinh thi tu xoa"
+}
+
 function Install-App($App) {
+    if ($App.Chay) { return (Start-Portable $App) }
     if ($App.Odt) { return (Install-Office $App) }
     if ($App.Van) { return (Install-EVKey $App) }
     if ($App.Net35) { return (Install-Net35 $App) }
@@ -531,11 +594,11 @@ function Show-Picker($List) {
         Add-Type -AssemblyName System.Windows.Forms, System.Drawing -ErrorAction Stop
         $f = New-Object Windows.Forms.Form
         $f.Text = 'Tai phan mem - May tinh Tuan Duong'; $f.StartPosition = 'CenterScreen'; $f.FormBorderStyle = 'FixedDialog'; $f.MaximizeBox = $false
-        $f.Font = New-Object Drawing.Font('Segoe UI', 11); $f.ClientSize = New-Object Drawing.Size(720, (130 + 36 * $List.Count)); $f.TopMost = $true
+        $f.Font = New-Object Drawing.Font('Segoe UI', 11); $f.ClientSize = New-Object Drawing.Size(720, (130 + 32 * $List.Count)); $f.TopMost = $true
         $l = New-Object Windows.Forms.Label; $l.Text = 'Tich phan mem can cai (luon lay ban moi nhat tu trang chinh hang):'; $l.AutoSize = $true; $l.Location = New-Object Drawing.Point(20, 16); $f.Controls.Add($l)
         $box = @(); $y = 50
         foreach ($a in $List) {
-            $c = New-Object Windows.Forms.CheckBox; $c.Text = $a.Text; $c.Location = New-Object Drawing.Point(28, $y); $c.Size = New-Object Drawing.Size(670, 32); $f.Controls.Add($c); $box += $c; $y += 36
+            $c = New-Object Windows.Forms.CheckBox; $c.Text = $a.Text; $c.Location = New-Object Drawing.Point(28, $y); $c.Size = New-Object Drawing.Size(670, 30); $f.Controls.Add($c); $box += $c; $y += 32
         }
         $x = 20
         foreach ($b in @(@('Tai va cai dat', 'OK', 170), @('Chi tai ve Desktop', 'Yes', 180), @('Tinh chinh Windows', 'Retry', 180), @('Thoat', 'Cancel', 110))) {
@@ -554,7 +617,7 @@ function Main {
     Write-Host '=== TAI PHAN MEM - May tinh Tuan Duong ===' -ForegroundColor Cyan
     if ([Environment]::OSVersion.Version.Build -lt 10240) { Log 'Chi ho tro Windows 10 va 11.' 'Red'; return }
     $list = @(foreach ($a in $Apps) {
-        $v = Get-Installed $a; $t = $a.Name; if ($a.Can) { if (-not $v) { $t += '  -  may chua co ONLYOFFICE' } } elseif ($v) { $t += "  -  dang co $v" } else { $t += '  -  chua cai' }; if ($a.Note) { $t += "  ($($a.Note))" }
+        $v = Get-Installed $a; $t = $a.Name; if ($a.Chay) { $t += '  -  chay ngay, khong cai, tat la tu xoa' } elseif ($a.Can) { if (-not $v) { $t += '  -  may chua co ONLYOFFICE' } } elseif ($v) { $t += "  -  dang co $v" } else { $t += '  -  chua cai' }; if ($a.Note) { $t += "  ($($a.Note))" }
         [pscustomobject]@{ App = $a; Text = $t }
     })
     $r = Show-Picker $list
@@ -583,7 +646,7 @@ function Main {
                 if ($r.Do -eq 'tai' -and ($a.Lenh -or $a.Net35)) { Why 'muc nay chi cai truc tiep. Chon Tai va cai dat.'; $t = 'Khong co ban tai ve rieng' }
                 elseif ($r.Do -eq 'tai') {
                     if ($a.Odt) { $p = @(Save-Office $a)[-1] } else { $p = @(Get-App $a $Folder)[-1] }
-                    if ($p) { $t = 'Da tai' } else { Start-Process $a.Page; Why 'khong tai tu dong duoc, da mo trang chinh hang de ban tai tay.'; $t = 'Chua tai duoc, da mo trang tai' }
+                    if ($p) { $t = 'Da tai' } elseif ($a.Chay -and $script:Doc) { $t = 'Khong tai: goi tren trang khong an toan' } else { Start-Process $a.Page; Why 'khong tai tu dong duoc, da mo trang chinh hang de ban tai tay.'; $t = 'Chua tai duoc, da mo trang tai' }
                 } else { $t = @(Install-App $a)[-1]; if ($t -like 'Da cai*' -and -not $a.Net35) { $v = Get-Installed $a; if ($v -and $v -ne 'da co') { $t += ", phien ban $v" } }; if ($a.Vi -and (Get-Installed $a)) { $t += ", $(@(Set-ChromeVi)[-1])" } }
             } catch { $t = "Loi: $($_.Exception.Message)"; Log "     $t" 'Yellow' }
             $c = 'Yellow'; if ($t -like 'Da *') { $c = 'Green' }

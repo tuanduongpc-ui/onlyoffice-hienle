@@ -119,7 +119,7 @@ irm https://tuanduongpc.com/i/lan | iex
 
 Cách an toàn nhất: trên máy chia sẻ chọn **Tạo tài khoản chia sẻ có mật khẩu**, trên máy truy cập chọn **Nhớ tài khoản để vào máy chia sẻ**. Mục màu đỏ có giảm bảo mật, chỉ dùng trong mạng nhà / cửa hàng và bị bỏ qua trên máy thuộc domain công ty. Giá trị cũ được lưu lại, bấm **Hoàn tác** để trả về.
 
-## Tải phần mềm thông dụng (Zalo, Chrome, Zoom, TreeSize Free, WinRAR, Cốc Cốc, UltraViewer, EVKey, Update Time, .NET 3.5, Office Home & Business 2024, ONLYOFFICE)
+## Tải phần mềm thông dụng (Zalo, Chrome, Zoom, TreeSize Free, WinRAR, Cốc Cốc, UltraViewer, EVKey, Update Time, CPU-Z, HWMonitor, .NET 3.5, Office Home & Business 2024, ONLYOFFICE)
 
 ```powershell
 irm https://tuanduongpc.com/i/tool | iex
@@ -130,6 +130,8 @@ Tích phần mềm cần dùng rồi chọn **Tải và cài đặt** hoặc **C
 Update Time tự chạy ngầm mỗi lần mở máy để chỉnh lại ngày giờ (lịch `TuanDuong - Update Time` trong Task Scheduler), chỉnh xong thì tự tắt.
 
 EVKey được đặt trong `C:\Program Files\EvKey`, có biểu tượng ngoài Desktop và tự chạy cùng Windows bằng quyền admin. Chứng chỉ ký số của EVKey do tác giả tự tạo, nên công cụ đối chiếu dấu vân tay chứng chỉ trước khi cài.
+
+CPU-Z và HWMonitor là bản portable: tải về chạy ngay, không cài, tắt chương trình thì tự xóa. Công cụ chỉ chạy khi gói khớp mã SHA-256 của hãng và mọi file chương trình bên trong đều có chữ ký hợp lệ của CPUID hoặc Microsoft.
 
 Office Home & Business 2024 tải và cài bằng Office Deployment Tool của Microsoft (mã `HomeBusiness2024Retail`), chọn được tiếng Việt hoặc tiếng Anh. Công cụ không kích hoạt thay: cần key bản quyền, nhập ở [setup.office.com](https://setup.office.com). Nếu máy đang có Office khác, công cụ hỏi trước khi gỡ. Chọn **Chỉ tải về Desktop** để lấy trọn bộ chép vào USB.
 
