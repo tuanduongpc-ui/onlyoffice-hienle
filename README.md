@@ -44,6 +44,7 @@ Lệnh này mở **menu chính**. Gõ số rồi Enter, mỗi mục chạy trong
 | 4 | Chỉ Wi-Fi và Bluetooth | `irm https://tuanduongpc.com/i/wifi \| iex` |
 | 5 | Tinh chỉnh Windows 10/11 | `irm https://tuanduongpc.com/i/tinhchinh \| iex` |
 | 6 | Cài phần mềm, gồm ONLYOFFICE | `irm https://tuanduongpc.com/i/tool \| iex` |
+| 7 | Sửa lỗi máy in, tải và khôi phục 3 file Spooler | `irm https://tuanduongpc.com/i/mayin \| iex` |
 
 Mục 3: quét thiết bị thiếu driver, tải song song từ Microsoft Update Catalog (tra theo Hardware ID, kiểm tra mã băm), Windows Update chỉ chạy khi vẫn còn thiếu. Phần còn thiếu có liên kết hãng trong báo cáo trên Desktop. Cuối cùng cài driver và phần mềm audio (Dell, Lenovo, ASUS lấy bản của hãng).
 
@@ -87,6 +88,16 @@ Tự nhận hãng máy, kể cả máy lắp ráp (xem theo bo mạch chủ). C�
 | MSI, Gigabyte, Acer | Bán tự động: mở trang hãng, bạn tải gói, file tự giải nén và cài driver khớp máy |
 
 Cài xong, lệnh này tự lấy tiếp driver còn thiếu từ Microsoft Update Catalog; riêng driver audio và touchpad chỉ dùng bản của hãng. Máy Lenovo, ASUS, MSI, Gigabyte, Acer và HP phổ thông còn được cập nhật Wi-Fi, Bluetooth và phần mềm audio từ Microsoft Store. Không tự cập nhật BIOS. `lib/LSUClient-1.8.2.zip` là module [LSUClient](https://github.com/jantari/LSUClient) của jantari, giấy phép MIT.
+
+## Sửa lỗi máy in chia sẻ qua mạng
+
+```powershell
+irm https://tuanduongpc.com/i/mayin | iex
+```
+
+Tích mã lỗi đang gặp (0x0000011b, 0x00000709, 0x00000bcb…) theo cột Máy trạm, Máy chủ hoặc Cả 2 máy. Giá trị cũ được lưu lại, bấm **Hoàn tác** để trả về. Mục màu đỏ có giảm bảo mật, chỉ dùng khi cần.
+
+Ba file `spoolsv.exe`, `localspl.dll`, `win32spl.dll` tải từ máy chủ symbol của Microsoft (`msdl.microsoft.com`), chọn đúng bản theo số build của máy, đối chiếu SHA-256 và chữ ký Microsoft. Bảng tra phiên bản lấy từ dự án [Winbindex](https://github.com/m417z/winbindex).
 
 ## Tải phần mềm thông dụng (Zalo, Chrome, Zoom, TreeSize Free, WinRAR, Cốc Cốc, UltraViewer, EVKey, Update Time, .NET 3.5, ONLYOFFICE)
 

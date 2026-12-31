@@ -1,0 +1,464 @@
+# Sua loi may in chia se qua mang LAN - May tinh Tuan Duong
+# Cach dung: irm https://tuanduongpc.com/i/mayin | iex   (hoac chon so 7 trong i/driver)
+# Gia tri cu duoc luu lai truoc khi sua, bam Hoan tac de tra ve nhu cu
+& {
+$ErrorActionPreference = 'Stop'
+$RawUrl = 'https://raw.githubusercontent.com/tuanduongpc-ui/onlyoffice-hienle/main'
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
+try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
+
+$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $isAdmin) {
+    Write-Host "Can quyen quan tri. Bam 'Yes' o hop thoai de tiep tuc..." -ForegroundColor Yellow
+    $cmd = "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; irm '$RawUrl/mayin.ps1' | iex"
+    try { Start-Process powershell.exe -Verb RunAs -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "`"$cmd`"" }
+    catch { Write-Host 'Chua duoc cap quyen quan tri, da dung lai.' -ForegroundColor Red; Write-Host 'Giai thich: ban da bam No, hoac tai khoan khong co quyen. Bam chuot phai vao PowerShell, chon Run as administrator, roi dan lai lenh.' -ForegroundColor Cyan }
+    return
+}
+if ("$env:TD_MENU" -ne 'tool') { $env:TD_MENU = 'mayin' }     # noi quay lai khi bam M
+
+$Build = [Environment]::OSVersion.Version.Build
+$Ubr   = 0; try { $Ubr = [int](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction Stop).UBR } catch {}
+$Mine  = 'HKLM\SOFTWARE\TuanDuongPC\MayIn'
+$Luu   = Join-Path "$env:ProgramData" 'TuanDuongPC\MayIn'
+$Sys   = Join-Path "$env:SystemRoot" 'System32'; if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) { $Sys = Join-Path "$env:SystemRoot" 'Sysnative' }
+$script:UserRoot = ''      # rong = HKCU cua chinh cua so nay
+$script:Undo = New-Object System.Collections.ArrayList
+
+function Log([string]$Text, [string]$Color = 'Gray') { Write-Host $Text -ForegroundColor $Color }
+function Why([string]$Text) { Write-Host "        Giai thich: $Text" -ForegroundColor Cyan }
+
+# ---------- Doc / ghi registry ----------
+function Split-Reg([string]$Path) {
+    $i = $Path.IndexOf('\'); $h = $Path.Substring(0, $i); $sub = $Path.Substring($i + 1)
+    if ($h -eq 'HKCU' -and $script:UserRoot) { $h = 'HKU'; $sub = "$($script:UserRoot)\$sub" }
+    $hive = switch ($h) { 'HKLM' { 'LocalMachine' } 'HKCU' { 'CurrentUser' } 'HKU' { 'Users' } }
+    $view = 'Registry32'; if ([Environment]::Is64BitOperatingSystem) { $view = 'Registry64' }
+    return [pscustomobject]@{ Root = [Microsoft.Win32.RegistryKey]::OpenBaseKey($hive, $view); Sub = $sub }
+}
+function Test-Key([string]$Path) {
+    $r = Split-Reg $Path; $k = $r.Root.OpenSubKey($r.Sub); if ($k) { $k.Close(); return $true } else { return $false }
+}
+function Read-Reg([string]$Path, [string]$Name) {
+    # Tra ve $null neu khong co gia tri nay
+    $r = Split-Reg $Path; $k = $r.Root.OpenSubKey($r.Sub); if (-not $k) { return $null }
+    try {
+        if (@($k.GetValueNames()) -notcontains $Name) { return $null }
+        return [pscustomobject]@{ Kind = "$($k.GetValueKind($Name))"; Value = $k.GetValue($Name, $null, 'DoNotExpandEnvironmentNames') }
+    } finally { $k.Close() }
+}
+function Write-Reg([string]$Path, [string]$Name, [string]$Kind, $Value) {
+    $r = Split-Reg $Path; $k = $r.Root.CreateSubKey($r.Sub)
+    try { if ($Kind -eq 'Binary') { $Value = [byte[]]$Value } elseif ($Kind -eq 'DWord') { $Value = [int]$Value } elseif ($Kind -eq 'QWord') { $Value = [long]$Value } elseif ($Kind -eq 'MultiString') { $Value = [string[]]@($Value) }; $k.SetValue($Name, $Value, $Kind) } finally { $k.Close() }
+}
+function Remove-Reg([string]$Path, [string]$Name) {
+    $r = Split-Reg $Path; $k = $r.Root.OpenSubKey($r.Sub, $true); if (-not $k) { return }
+    try { $k.DeleteValue($Name, $false) } finally { $k.Close() }
+}
+function Remove-EmptyKey([string]$Path) {
+    # Chi xoa khoa khi khong con gi ben trong. Tra ve $true neu da xoa
+    $r = Split-Reg $Path; $k = $r.Root.OpenSubKey($r.Sub); if (-not $k) { return $true }
+    $n = $k.ValueCount + $k.SubKeyCount; $k.Close()
+    if ($n) { return $false }
+    $r.Root.DeleteSubKey($r.Sub, $false); return $true
+}
+function Test-Same($Old, [string]$Kind, $Value) {
+    if (-not $Old) { return $false }
+    if ($Kind -eq 'Binary') { return (@($Old.Value) -join ',') -eq (@($Value) -join ',') }
+    return "$($Old.Value)" -eq "$Value"
+}
+
+# ---------- Sao luu ----------
+function Read-Backup {
+    $b = Read-Reg $Mine 'Backup'; if (-not $b) { return @() }
+    return @("$($b.Value)" | ConvertFrom-Json | ForEach-Object { $_ })
+}
+function Add-Undo($Entry) {
+    # Giu gia tri goc dau tien, chay nhieu lan khong ghi de. Luu ngay truoc khi sua, de mat dien giua chung van hoan tac duoc
+    foreach ($x in $script:Undo) { if ($x.T -eq $Entry.T -and $x.P -eq $Entry.P -and $x.N -eq $Entry.N) { return } }
+    [void]$script:Undo.Add($Entry)
+    Write-Reg $Mine 'Backup' 'String' (ConvertTo-Json -InputObject @($script:Undo) -Depth 4 -Compress)
+}
+function Set-Tweak([string]$Path, [string]$Name, [string]$Kind, $Value) {
+    $old = Read-Reg $Path $Name
+    if (Test-Same $old $Kind $Value) { return }
+    # Ghi nho nhung khoa chua co, de khi hoan tac xoa luon khoa rong
+    $new = @(); $p = $Path; while ($p.Split('\').Count -gt 2 -and -not (Test-Key $p)) { $new += $p; $p = $p.Substring(0, $p.LastIndexOf('\')) }
+    $e = [pscustomobject]@{ T = 'R'; P = $Path; N = $Name; H = [bool]$old; K = ''; V = $null; New = $new }
+    if ($old) { $e.K = $old.Kind; $e.V = $old.Value; if ($old.Kind -eq 'Binary') { $e.V = @($old.Value | ForEach-Object { [int]$_ }) } }
+    Add-Undo $e
+    Write-Reg $Path $Name $Kind $Value
+}
+# ---------- Cac viec sua ----------
+$Pol = 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Printers'
+$Prn = 'HKLM\SYSTEM\CurrentControlSet\Control\Print'
+$Ws  = 'HKLM\SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters'
+
+function Run-Exe([string]$Exe, [string[]]$Arg) {
+    # PowerShell 5.1 coi dong chu tren luong loi cua lenh ngoai la loi dung han, nen tra ve ma thoat
+    $ErrorActionPreference = 'Continue'; & $Exe @Arg 2>&1 | Out-Null; return $LASTEXITCODE
+}
+function Get-SubKey([string]$Path) { $r = Split-Reg $Path; $k = $r.Root.OpenSubKey($r.Sub); if (-not $k) { return @() }; try { return @($k.GetSubKeyNames()) } finally { $k.Close() } }
+function New-Undo([string]$Type, [string]$Path, [string]$Name, $Value) { Add-Undo ([pscustomobject]@{ T = $Type; P = $Path; N = $Name; H = $true; K = ''; V = $Value; New = @() }) }
+
+function Get-Loi {
+    # Cot: T = may tram (may di in nho), C = may chu (may cam may in), 2 = ca hai. Giam: co ha muc bao mat
+    # Viec: ten cac ham Do-... chay lan luot
+    [pscustomobject]@{ Ma = '0x0000007c'; Cot = 'T'; Giam = $false; Viec = @('Driver'); Ghi = ''
+        Vi = 'hai may lech ban cap nhat Windows (loi co tu ban va 10/2021, Microsoft da sua o ban sau), hoac driver may in lech nhau.'; Kia = 'Cap nhat Windows cho ca hai may roi ket noi lai.' }
+    [pscustomobject]@{ Ma = '0x00000bc4'; Cot = 'T'; Giam = $false; Viec = @('Rpc'); Ghi = ''
+        Vi = 'Windows 11 22H2 tro len tim may in qua RPC over TCP, may kia chi nghe Named Pipes nen bao khong thay may in.'; Kia = 'Neu may chu la Windows 11 22H2 tro len: chay muc 0x00000709 tren may chu.' }
+    [pscustomobject]@{ Ma = '0x00004005'; Cot = 'T'; Giam = $true; Viec = @('Khach'); Ghi = ''
+        Vi = 'Windows 11 24H2 chan dang nhap khach (Guest) va bat buoc ky SMB, nen khong vao duoc may chu khong dat mat khau.'; Kia = 'Cach an toan hon: dat mat khau cho mot tai khoan tren may chu, roi dang nhap bang tai khoan do khi mo \\TEN-MAY-CHU.' }
+    [pscustomobject]@{ Ma = '0x0000007E'; Cot = 'T'; Giam = $false; Viec = @('Bidi', 'Driver'); Ghi = 'chay ca tren may chu'
+        Vi = 'driver may in tren may chu tro toi mot file khong co (khoa BIDI trong CopyFiles, hay gap o driver HP).'; Kia = 'BAT BUOC chay muc nay tren MAY CHU, vi khoa BIDI nam o do.' }
+    [pscustomobject]@{ Ma = '0x0000011b'; Cot = 'C'; Giam = $true; Viec = @('Rieng'); Ghi = ''
+        Vi = 'may chu da co ban va bat buoc ma hoa RPC (CVE-2021-1678) con may tram chua co hoac khong dap ung.'; Kia = 'Cach an toan hon: cap nhat Windows ca hai may roi bam Hoan tac.' }
+    [pscustomobject]@{ Ma = '0x00000bcb'; Cot = 'C'; Giam = $true; Viec = @('CaiDriver', 'Driver'); Ghi = 'chay ca tren may tram'
+        Vi = 'may tram can tai driver tu may chu nhung bi chan, tu 8/2021 chi quan tri vien moi duoc cai.'; Kia = 'Chay ca tren MAY TRAM. In duoc roi thi bam Hoan tac tren may tram de bat lai bao ve. Van loi thi cai driver cua hang len may tram truoc.' }
+    [pscustomobject]@{ Ma = '0x000006d9'; Cot = 'C'; Giam = $false; Viec = @('TuongLua', 'Mang'); Ghi = ''
+        Vi = 'dich vu Windows Firewall dang tat nen Windows khong mo duoc quyen chia se may in.'; Kia = '' }
+    [pscustomobject]@{ Ma = '0x00000057'; Cot = 'C'; Giam = $false; Viec = @('Driver'); Ghi = 'chay ca tren may tram'
+        Vi = 'goi driver may in bi hong hoac thieu file trong kho driver cua Windows.'; Kia = 'Chay tren may dang bao loi, sau do cai lai driver ban moi cua hang.' }
+    [pscustomobject]@{ Ma = '0x000003E3'; Cot = 'C'; Giam = $false; Viec = @('Driver'); Ghi = 'chay ca tren may tram'
+        Vi = 'viec cai driver tu may chu bi ngat giua chung, thuong do driver khong hop hoac hai may lech 32 / 64-bit.'; Kia = 'Cai driver cua hang len may tram truoc, roi moi ket noi toi may in chia se.' }
+    [pscustomobject]@{ Ma = '0x00000709'; Cot = '2'; Giam = $false; Viec = @('Rpc', 'Nghe', 'Mang'); Ghi = ''
+        Vi = 'hai may khong cung cach noi chuyen RPC (Windows 11 22H2 doi tu Named Pipes sang TCP).'; Kia = 'Chay muc nay tren CA HAI may.' }
+    [pscustomobject]@{ Ma = '0x00000012'; Cot = '2'; Giam = $false; Viec = @('Driver'); Ghi = ''
+        Vi = 'thuong do Print Spooler bi ket hoac driver hai may khong khop. Ma nay Microsoft khong co huong dan rieng.'; Kia = 'Dung cung mot ban driver tren ca hai may.' }
+    [pscustomobject]@{ Ma = 'Policy In Effect'; Cot = '2'; Giam = $true; Viec = @('ChinhSach'); Ghi = ''
+        Vi = 'co chinh sach Point and Print chan ket noi, hoac driver doi cu khong dong goi kieu moi (Package-aware).'; Kia = 'Van loi thi cai driver moi cua hang len may tram truoc.' }
+    [pscustomobject]@{ Ma = '0x00000006'; Cot = '2'; Giam = $false; Viec = @('Mang', 'Driver'); Ghi = ''
+        Vi = 'ket noi toi may in cu khong con dung, hoac hai may khong thay nhau trong mang.'; Kia = 'Xoa may in mang cu tren may tram roi ket noi lai.' }
+}
+
+function Do-Rpc { Set-Tweak "$Pol\RPC" 'RpcUseNamedPipeProtocol' 'DWord' 1; Log '     Da cho may nay ket noi may in qua Named Pipes.' }
+function Do-Nghe {
+    Set-Tweak "$Pol\RPC" 'RpcProtocols' 'DWord' 7; Log '     Da cho may nay nhan ket noi in qua ca Named Pipes va TCP.'
+    $x = Read-Reg $Pol 'RegisterSpoolerRemoteRpcEndPoint'
+    if ($x -and [int]$x.Value -eq 2) { Set-Tweak $Pol 'RegisterSpoolerRemoteRpcEndPoint' 'DWord' 1; Log '     Da go chinh sach cam may khac ket noi toi Print Spooler.' }
+}
+function Do-Rieng { Set-Tweak $Prn 'RpcAuthnLevelPrivacyEnabled' 'DWord' 0; Log '     Da tat bat buoc ma hoa RPC cua may in.' }
+function Do-CaiDriver { Set-Tweak "$Pol\PointAndPrint" 'RestrictDriverInstallationToAdministrators' 'DWord' 0; Log '     Da cho phep cai driver tu may chu ma khong can quan tri vien.' }
+function Do-Khach {
+    Set-Tweak 'HKLM\SOFTWARE\Policies\Microsoft\Windows\LanmanWorkstation' 'AllowInsecureGuestAuth' 'DWord' 1
+    Set-Tweak $Ws 'AllowInsecureGuestAuth' 'DWord' 1
+    if ($Build -ge 26100) { Set-Tweak $Ws 'RequireSecuritySignature' 'DWord' 0 }
+    $script:CanKhoiDong = $true; Log '     Da cho phep vao may chu bang tai khoan khach.'
+}
+function Do-Bidi {
+    # Sao luu ra file .reg truoc khi xoa
+    $goc = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Print\Printers'; $n = 0
+    foreach ($m in @(Get-SubKey $goc)) {
+        $k = "$goc\$m\CopyFiles\BIDI"; if (-not (Test-Key $k)) { continue }
+        [void](New-Item -ItemType Directory -Path $Luu -Force); $f = Join-Path $Luu ("bidi_{0}_{1}.reg" -f (Get-Date -Format 'yyyyMMdd_HHmmss'), $n)
+        if ((Run-Exe 'reg.exe' @('export', $k, $f, '/y')) -or -not (Test-Path -LiteralPath $f)) { throw "khong sao luu duoc khoa BIDI cua may in $m" }
+        New-Undo 'G' $f '' ''
+        if (Run-Exe 'reg.exe' @('delete', $k, '/f')) { throw "khong xoa duoc khoa BIDI cua may in $m" }
+        Log "     Da xoa khoa BIDI cua may in: $m"; $n++
+    }
+    if (-not $n) { Log '     May nay khong co khoa BIDI nao can xoa.' }
+}
+function Do-Driver {
+    # Chi xoa driver ma file goc khong con va khong may in nao dang dung
+    try { $dung = @(Get-Printer -ErrorAction Stop | ForEach-Object { $_.DriverName }); $all = @(Get-PrinterDriver -ErrorAction Stop) } catch { Log "     Khong doc duoc danh sach driver may in: $($_.Exception.Message)" 'Yellow'; return }
+    $n = 0
+    foreach ($d in $all) {
+        if (-not $d.InfPath -or (Test-Path -LiteralPath $d.InfPath)) { continue }
+        if ($dung -contains $d.Name) { Log "     Driver bi thieu file nhung dang co may in dung: $($d.Name)" 'Yellow'; Why 'xoa may in nay roi cai lai bang driver moi cua hang.'; $n++; continue }
+        try { Remove-PrinterDriver -Name $d.Name -ErrorAction Stop; Log "     Da xoa driver hong: $($d.Name)" } catch { Log "     Khong xoa duoc driver hong $($d.Name): $($_.Exception.Message)" 'Yellow' }
+        $n++
+    }
+    if (-not $n) { Log '     Khong thay driver may in nao bi thieu file.' }
+}
+function Set-Dv([string]$Name, [string]$Start) {
+    # Bat dich vu, nho kieu khoi dong cu de hoan tac
+    $s = Get-Service $Name -ErrorAction SilentlyContinue; if (-not $s) { throw "may khong co dich vu $Name" }
+    if ("$($s.StartType)" -eq 'Disabled') {
+        New-Undo 'V' $Name '' 'Disabled'
+        try { Set-Service $Name -StartupType $Start -ErrorAction Stop } catch { $v = 2; if ($Start -eq 'Manual') { $v = 3 }; Write-Reg "HKLM\SYSTEM\CurrentControlSet\Services\$Name" 'Start' 'DWord' $v; $script:CanKhoiDong = $true }
+    }
+    if ("$($s.Status)" -ne 'Running') { Start-Service $Name -ErrorAction Stop; Log "     Da bat dich vu $Name." }
+}
+function Do-TuongLua { Set-Dv 'BFE' 'Automatic'; Set-Dv 'MpsSvc' 'Automatic' }
+function Do-Mang {
+    foreach ($n in 'LanmanServer', 'LanmanWorkstation') { Set-Dv $n 'Automatic' }
+    foreach ($n in 'fdPHost', 'FDResPub') { try { Set-Dv $n 'Manual' } catch { Log "     $($_.Exception.Message)" 'Yellow' } }
+    # Chi mo chia se cho mang Private / Domain, khong mo cho mang cong cong
+    try {
+        $all = @(Get-NetFirewallRule -Group '@FirewallAPI.dll,-28502' -ErrorAction Stop | Where-Object { "$($_.Profile)" -match 'Private|Domain' })
+        $rieng = @($all | Where-Object { "$($_.Profile)" -notmatch 'Public|Any' }); if (@($rieng | Where-Object { "$($_.Profile)" -match 'Private' }).Count) { $all = $rieng }
+        $r = @($all | Where-Object { "$($_.Enabled)" -eq 'False' })
+        foreach ($x in $r) { New-Undo 'W' $x.Name '' ''; Enable-NetFirewallRule -Name $x.Name -ErrorAction Stop }
+        if ($r.Count) { Log '     Da mo File and Printer Sharing trong tuong lua cho mang Private.' }
+    } catch { Log "     Khong mo duoc muc chia se trong tuong lua: $($_.Exception.Message)" 'Yellow' }
+    try { if (@(Get-NetConnectionProfile -ErrorAction Stop | Where-Object { "$($_.NetworkCategory)" -eq 'Public' }).Count) { Log '     Mang hien tai dang de Public nen may khac khong thay may nay.' 'Yellow'; Why 'neu la mang cua minh: Settings > Network > chon mang > Private network.' } } catch {}
+}
+function Do-ChinhSach {
+    $mien = $false; try { $mien = [bool](Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).PartOfDomain } catch {}
+    if ($mien) { Why 'may nay thuoc mang cong ty (domain), chinh sach do quan tri mang dat. Nho quan tri mang mo, tool khong tu go.'; throw 'may thuoc domain, khong go chinh sach' }
+    $n = 0
+    foreach ($h in 'HKLM', 'HKCU') {
+        $k = "$h\SOFTWARE\Policies\Microsoft\Windows NT\Printers"
+        foreach ($v in @("$k\PointAndPrint", 'Restricted'), @("$k\PointAndPrint", 'TrustedServers'), @("$k\PointAndPrint", 'InForest'), @("$k\PackagePointAndPrint", 'PackagePointAndPrintOnly'), @("$k\PackagePointAndPrint", 'PackagePointAndPrintServerList')) {
+            $x = Read-Reg $v[0] $v[1]; if ($x -and [int]$x.Value -ne 0) { Set-Tweak $v[0] $v[1] 'DWord' 0; $n++; Log "     Da go chinh sach $($v[1]) ($h)." }
+        }
+    }
+    $k = "$Prn\Providers\LanMan Print Services\Servers"; $x = Read-Reg $k 'AddPrinterDrivers'
+    if ($x -and [int]$x.Value -ne 0) { Set-Tweak $k 'AddPrinterDrivers' 'DWord' 0; $n++; Log '     Da go chinh sach cam nguoi dung cai driver may in.' }
+    if (-not $n) { Log '     May nay khong co chinh sach nao chan may in.' 'Yellow'; Why 'loi nay thuong do driver doi cu. Cai driver moi cua hang len may tram truoc, roi ket noi lai.' }
+}
+
+function Restart-Spooler([bool]$XoaLenh) {
+    try {
+        $s = Get-Service Spooler -ErrorAction Stop
+        if ("$($s.StartType)" -eq 'Disabled') { New-Undo 'V' 'Spooler' '' 'Disabled'; Set-Service Spooler -StartupType Automatic -ErrorAction Stop }
+        Stop-Service Spooler -Force -ErrorAction Stop
+        if ($XoaLenh) { Get-ChildItem -LiteralPath (Join-Path $Sys 'spool\PRINTERS') -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue; Log '  Da xoa cac lenh in dang ket.' }
+        Start-Service Spooler -ErrorAction Stop; Start-Sleep -Seconds 2
+        if ("$((Get-Service Spooler).Status)" -ne 'Running') { throw 'dich vu tu tat ngay sau khi bat' }
+        Log '  Print Spooler dang chay.' 'Green'; return $true
+    } catch { Log "  Print Spooler khong chay duoc: $($_.Exception.Message)" 'Red'; Why 'file Spooler hoac driver may in bi hong. Bam Khoi phuc 3 file Spooler; van loi thi go driver may in vua cai gan day.'; return $false }
+}
+
+# ---------- 3 file Spooler tu may chu Microsoft ----------
+$Files = 'spoolsv.exe', 'localspl.dll', 'win32spl.dll'
+function Get-Ver([string]$Path) { try { $v = (Get-Item -LiteralPath $Path -ErrorAction Stop).VersionInfo; return "$($v.FileMajorPart).$($v.FileMinorPart).$($v.FileBuildPart).$($v.FilePrivatePart)" } catch { return '' } }
+function Test-Sign([string]$Path) {
+    # File Windows ky bang catalog: chi hop le khi dung la file cua ban cap nhat da cai tren may nay
+    try { $s = Get-AuthenticodeSignature -LiteralPath $Path -ErrorAction Stop; return ("$($s.Status)" -eq 'Valid' -and "$($s.SignerCertificate.Subject)" -match 'O=Microsoft Corporation') } catch { return $false }
+}
+function Get-Goc([string]$Name) {
+    # Bang tra Winbindex (m417z) cho biet ma file cua tung ban cap nhat; ban than file nam tren may chu symbol cua Microsoft.
+    # Chon ban moi nhat khong moi hon may nay
+    $w = New-Object Net.WebClient; try { $b = $w.DownloadData("https://raw.githubusercontent.com/m417z/winbindex/gh-pages/data/by_filename_compressed/$Name.json.gz") } finally { $w.Dispose() }
+    $g = New-Object IO.Compression.GZipStream((New-Object IO.MemoryStream(, $b)), [IO.Compression.CompressionMode]::Decompress)
+    $rd = New-Object IO.StreamReader($g); $j = $rd.ReadToEnd() | ConvertFrom-Json; $rd.Dispose()
+    $may = 332; if ([Environment]::Is64BitOperatingSystem) { $may = 34404 }
+    if ("$((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' -ErrorAction SilentlyContinue).PROCESSOR_ARCHITECTURE)" -eq 'ARM64') { $may = 43620 }
+    $all = @(foreach ($p in $j.PSObject.Properties) {
+        $i = $p.Value.fileInfo; if (-not $i -or $i.machineType -ne $may -or -not $i.timestamp -or -not $i.virtualSize) { continue }
+        $m = [regex]::Match("$($i.version)", '^10\.0\.(\d+)\.(\d+)'); if (-not $m.Success) { continue }
+        [pscustomobject]@{ Name = $Name; Build = [int]$m.Groups[1].Value; Rev = [int]$m.Groups[2].Value; Sha = $p.Name; Size = $i.size
+            Url = 'https://msdl.microsoft.com/download/symbols/{0}/{1:X8}{2:x}/{0}' -f $Name, [long]$i.timestamp, [long]$i.virtualSize }
+    })
+    # 19045 dung file 19041, 22631 dung 22621, 26200 / 26300 dung 26100
+    $goc = @($all | Where-Object { $_.Build -le $Build } | Sort-Object Build -Descending)[0]
+    if (-not $goc -or ($Build - $goc.Build) -gt 250) { return $null }
+    return @($all | Where-Object { $_.Build -eq $goc.Build -and $_.Rev -le $Ubr } | Sort-Object Rev -Descending)[0]
+}
+function Save-Goc($G, [string]$To) {
+    $w = New-Object Net.WebClient; try { $w.DownloadFile($G.Url, $To) } finally { $w.Dispose() }
+    if ((Get-FileHash -LiteralPath $To -Algorithm SHA256).Hash -ne $G.Sha) { Remove-Item -LiteralPath $To -Force; throw 'file tai ve khong khop ma SHA-256' }
+}
+function Get-Bo([string]$Dir) {
+    # Tai du 3 file vao thu muc. Tra ve danh sach, hoac $null neu thieu mot file
+    [void](New-Item -ItemType Directory -Path $Dir -Force); $ds = @()
+    foreach ($n in $Files) {
+        try {
+            $g = @(Get-Goc $n)[-1]
+            if (-not $g) { Log "  ${n}: chua co ban phu hop Windows $Build.$Ubr" 'Yellow'; Why 'ban Windows nay qua moi, qua cu hoac la ban thu nghiem nen chua co trong bang tra.'; return $null }
+            Save-Goc $g (Join-Path $Dir $n); $ds += $g; Log "  [x] $n  $($g.Build).$($g.Rev)" 'Green'
+        } catch { $m = $_.Exception.Message; if ($_.Exception.InnerException) { $m = $_.Exception.InnerException.Message }; Log "  ${n}: tai loi: $m" 'Yellow'; Why 'mat mang, hoac tuong lua chan msdl.microsoft.com / raw.githubusercontent.com.'; return $null }
+    }
+    return $ds
+}
+function Save-Spooler {
+    $dir = Join-Path ([Environment]::GetFolderPath('Desktop')) "Spooler-$Build.$Ubr"
+    Log "Tai 3 file Spooler dung cho Windows $Build.$Ubr tu may chu Microsoft..." 'Cyan'
+    $ds = @(Get-Bo $dir | Where-Object { $_ })
+    if ($ds.Count -ne 3) { Log 'Chua tai du 3 file.' 'Yellow'; return }
+    Log "Da tai du 3 file, ma SHA-256 dung. File nam trong: $dir" 'Green'
+    $la = @($Files | Where-Object { -not (Test-Sign (Join-Path $dir $_)) })
+    if ($la.Count) { Log "  Chu ky cua $($la -join ', ') chua xac nhan duoc tren may nay." 'Yellow'; Why 'file co the thuoc ban cap nhat khac voi may nay. Dung nut Khoi phuc de tool tu kiem tra, khong nen chep tay.' }
+    Start-Process explorer.exe "`"$dir`""
+}
+function Restore-Spooler {
+    Log "Kiem tra 3 file Spooler tren Windows $Build.$Ubr..." 'Cyan'
+    foreach ($n in $Files) { Log "  Windows tu sua $n (sfc), co the mat 1-2 phut..."; [void](Run-Exe (Join-Path $Sys 'sfc.exe') @("/scanfile=$(Join-Path "$env:SystemRoot\System32" $n)")) }
+    $xau = @($Files | Where-Object { -not (Test-Sign (Join-Path $Sys $_)) })
+    $tam = Join-Path $env:TEMP "TuanDuong-Spooler-$PID"
+    Log 'Tai ban goc tu may chu Microsoft de doi chieu...' 'Cyan'
+    $ds = @(Get-Bo $tam | Where-Object { $_ })
+    try {
+        if ($ds.Count -ne 3) {
+            if (-not $xau.Count) { Log 'Ca 3 file tren may deu nguyen ven, dung chu ky Microsoft. Khong can thay.' 'Green'; [void]@(Restart-Spooler $false); return }
+            Log "File hong: $($xau -join ', '). Chua thay duoc vi khong tai du ban goc." 'Red'; Why 'chay lenh nay roi thu lai: DISM /Online /Cleanup-Image /RestoreHealth'; return
+        }
+        $thay = @()
+        foreach ($g in $ds) {
+            $cu = Join-Path $Sys $g.Name; $moi = Join-Path $tam $g.Name; $h = ''; if (Test-Path -LiteralPath $cu) { $h = (Get-FileHash -LiteralPath $cu -Algorithm SHA256).Hash }
+            if ($h -eq $g.Sha) { Log "  $($g.Name): giong het ban goc cua Microsoft." 'Green'; continue }
+            if (-not (Test-Sign $moi)) {
+                if ($xau -contains $g.Name) { Log "  $($g.Name): file tren may bi hong, nhung ban tai ve khong khop ban cap nhat cua may nen khong thay." 'Red'; Why 'chay lenh nay roi thu lai: DISM /Online /Cleanup-Image /RestoreHealth'; return }
+                Log "  $($g.Name): file tren may dung chu ky Microsoft, giu nguyen." 'Green'; continue
+            }
+            Log "  $($g.Name): $(Get-Ver $cu) -> 10.0.$($g.Build).$($g.Rev), can thay." 'Yellow'; $thay += $g
+        }
+        if (-not $thay.Count) { Log 'Khong co file nao can thay.' 'Green'; [void]@(Restart-Spooler $false); return }
+        Set-Files $thay $tam
+    } finally { Remove-Item -LiteralPath $tam -Recurse -Force -ErrorAction SilentlyContinue }
+}
+function Set-Files($List, [string]$Tu) {
+    # Doi cho file cu sang thu muc sao luu roi moi chep file moi. Spooler khong chay duoc thi tra lai het
+    $bk = Join-Path $Luu ('Spooler_' + (Get-Date -Format 'yyyyMMdd_HHmmss')); [void](New-Item -ItemType Directory -Path $bk -Force); $xong = @()
+    $loi = ''
+    try {
+        Stop-Service Spooler -Force -ErrorAction Stop
+        foreach ($g in $List) {
+            $f = Join-Path $Sys $g.Name; $b = Join-Path $bk $g.Name
+            if (Test-Path -LiteralPath $f) {
+                [void](Run-Exe (Join-Path $Sys 'takeown.exe') @('/f', $f, '/a')); [void](Run-Exe (Join-Path $Sys 'icacls.exe') @($f, '/grant', '*S-1-5-32-544:F'))
+                Move-Item -LiteralPath $f -Destination $b -Force -ErrorAction Stop
+            }
+            $xong += $g.Name
+            Copy-Item -LiteralPath (Join-Path $Tu $g.Name) -Destination $f -Force -ErrorAction Stop
+            # Quyen nhu file goc: TrustedInstaller so huu, quan tri va nguoi dung chi doc
+            [void](Run-Exe (Join-Path $Sys 'icacls.exe') @($f, '/inheritance:r', '/grant', '*S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464:F', '*S-1-5-32-544:RX', '*S-1-5-18:RX', '*S-1-5-32-545:RX', '*S-1-15-2-1:RX', '*S-1-15-2-2:RX'))
+            [void](Run-Exe (Join-Path $Sys 'icacls.exe') @($f, '/setowner', '*S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'))
+        }
+    } catch { $loi = $_.Exception.Message }
+    if (-not $loi -and @(Restart-Spooler $false)[-1]) { Log "Da khoi phuc: $($xong -join ', '). File cu cat trong $bk" 'Green'; return }
+    if ($loi) { Log "  Khong thay duoc file: $loi" 'Red' }
+    Log '  Tra lai file cu...' 'Yellow'; Stop-Service Spooler -Force -ErrorAction SilentlyContinue
+    foreach ($n in $xong) {
+        $f = Join-Path $Sys $n; $b = Join-Path $bk $n; if (-not (Test-Path -LiteralPath $b)) { continue }
+        if (Test-Path -LiteralPath $f) { [void](Run-Exe (Join-Path $Sys 'takeown.exe') @('/f', $f, '/a')); [void](Run-Exe (Join-Path $Sys 'icacls.exe') @($f, '/grant', '*S-1-5-32-544:F')); Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+        try { Copy-Item -LiteralPath $b -Destination $f -Force -ErrorAction Stop } catch { Log "  KHONG tra lai duoc $n. File cu nam trong $bk" 'Red' }
+    }
+    Start-Service Spooler -ErrorAction SilentlyContinue
+    Why 'file dang bi phan mem khac giu, hoac phan mem diet virus chan. Khoi dong lai may roi thu lai.'
+}
+
+# ---------- Hoan tac ----------
+function Undo-All {
+    $list = @(Read-Backup)
+    if (-not $list.Count) { Log 'Chua co lan sua nao de hoan tac.' 'Yellow'; return }
+    $bad = @()
+    for ($i = $list.Count - 1; $i -ge 0; $i--) {      # lam nguoc thu tu
+        $x = $list[$i]
+        try {
+            if ($x.T -eq 'V') { try { Set-Service $x.P -StartupType Disabled -ErrorAction Stop } catch { Write-Reg "HKLM\SYSTEM\CurrentControlSet\Services\$($x.P)" 'Start' 'DWord' 4 } }
+            elseif ($x.T -eq 'W') { Disable-NetFirewallRule -Name $x.P -ErrorAction Stop }
+            elseif ($x.T -eq 'G') { if (Run-Exe 'reg.exe' @('import', $x.P)) { throw 'khong nap lai duoc file .reg' } }
+            elseif ($x.H) { Write-Reg $x.P $x.N $x.K $x.V }
+            else { Remove-Reg $x.P $x.N; foreach ($k in @($x.New)) { if ($k -and -not (Remove-EmptyKey $k)) { break } } }
+        } catch { $bad = @($x) + $bad; Log "  Khong tra lai duoc $($x.P) $($x.N): $($_.Exception.Message)" 'Yellow' }
+    }
+    if ($bad.Count) { Write-Reg $Mine 'Backup' 'String' (ConvertTo-Json -InputObject @($bad) -Depth 4 -Compress) } else { Remove-Reg $Mine 'Backup' }
+    if (@($list | Where-Object { $_.T -eq 'V' -and $_.P -eq 'Spooler' }).Count) { Log '  Print Spooler tra ve trang thai tat nhu cu.' } else { [void]@(Restart-Spooler $false) }
+    Log "Da tra lai $($list.Count - $bad.Count)/$($list.Count) thiet lap nhu truoc khi sua." 'Green'
+}
+
+# ---------- Bang chon ----------
+$TenCot = @{ 'T' = 'MAY TRAM (may di in nho)'; 'C' = 'MAY CHU (may cam may in)'; '2' = 'CA 2 MAY' }
+function Get-Nhan($L) { $s = $L.Ma; if ($L.Ghi) { $s += "  ($($L.Ghi))" }; if ($L.Giam) { $s += '  (giam bao mat)' }; return $s }
+function Show-Picker($List, [bool]$HasUndo) {
+    try {
+        Add-Type -AssemblyName System.Windows.Forms, System.Drawing -ErrorAction Stop
+        [Windows.Forms.Application]::EnableVisualStyles()
+        $f = New-Object Windows.Forms.Form
+        $f.Text = 'Sua loi may in - May tinh Tuan Duong'; $f.StartPosition = 'CenterScreen'; $f.TopMost = $true; $f.Font = New-Object Drawing.Font('Segoe UI', 10)
+        $area = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+        $f.Size = New-Object Drawing.Size([math]::Min(1160, $area.Width - 20), [math]::Min(470, $area.Height - 20))
+        $tb = New-Object Windows.Forms.TableLayoutPanel; $tb.Dock = 'Fill'; $tb.ColumnCount = 3; $tb.RowCount = 1; $tb.Padding = New-Object Windows.Forms.Padding(8, 0, 8, 0)
+        $tip = New-Object Windows.Forms.ToolTip; $box = @(); $cot = 0
+        foreach ($c in 'T', 'C', '2') {
+            [void]$tb.ColumnStyles.Add((New-Object Windows.Forms.ColumnStyle('Percent', 33.3)))
+            $gb = New-Object Windows.Forms.GroupBox; $gb.Text = $TenCot[$c]; $gb.Dock = 'Fill'
+            $p = New-Object Windows.Forms.FlowLayoutPanel; $p.Dock = 'Fill'; $p.FlowDirection = 'TopDown'; $p.WrapContents = $false; $p.AutoScroll = $true
+            foreach ($l in @($List | Where-Object { $_.Cot -eq $c })) {
+                $k = New-Object Windows.Forms.CheckBox; $k.Text = Get-Nhan $l; $k.AutoSize = $true; $k.Tag = $l; if ($l.Giam) { $k.ForeColor = [Drawing.Color]::Firebrick }
+                $tip.SetToolTip($k, "Nguyen nhan: $($l.Vi)"); $p.Controls.Add($k); $box += $k
+            }
+            $gb.Controls.Add($p); $tb.Controls.Add($gb, $cot, 0); $cot++
+        }
+        $top = New-Object Windows.Forms.Label; $top.Dock = 'Top'; $top.Height = 34; $top.TextAlign = 'MiddleLeft'; $top.Padding = New-Object Windows.Forms.Padding(12, 0, 0, 0)
+        $top.Text = 'Tich dung ma loi dang gap. Muc mau do co giam bao mat, chi dung khi can. Gia tri cu duoc luu de hoan tac.'
+        $xoa = New-Object Windows.Forms.CheckBox; $xoa.Dock = 'Bottom'; $xoa.Height = 32; $xoa.Padding = New-Object Windows.Forms.Padding(16, 0, 0, 0); $xoa.Text = 'Xoa cac lenh in dang ket'
+        $bar = New-Object Windows.Forms.FlowLayoutPanel; $bar.Dock = 'Bottom'; $bar.Height = 56; $bar.FlowDirection = 'RightToLeft'; $bar.Padding = New-Object Windows.Forms.Padding(6)
+        $mk = { param($text, $width, $kq) $b = New-Object Windows.Forms.Button; $b.Text = $text; $b.Width = $width; $b.Height = 36; $b.DialogResult = $kq; $b }
+        $ok = & $mk 'Sua loi da tich' 150 'OK'; $no = & $mk 'Thoat' 90 'Cancel'
+        $kp = & $mk 'Khoi phuc 3 file Spooler' 200 'Yes'; $ta = & $mk 'Tai 3 file Spooler ve Desktop' 230 'No'; $un = & $mk 'Hoan tac' 110 'Retry'; $un.Enabled = $HasUndo
+        $bar.Controls.AddRange([Windows.Forms.Control[]]@($ok, $no, $kp, $ta, $un))
+        $f.Controls.Add($tb); $f.Controls.Add($top); $f.Controls.Add($xoa); $f.Controls.Add($bar); $f.CancelButton = $no
+        $ans = "$($f.ShowDialog())"
+        $sel = @($box | Where-Object { $_.Checked } | ForEach-Object { $_.Tag }); $x = [bool]$xoa.Checked; $f.Dispose()
+        $do = switch ($ans) { 'OK' { 'sua' } 'Yes' { 'khoiphuc' } 'No' { 'tai' } 'Retry' { 'undo' } default { '' } }
+        return [pscustomobject]@{ Do = $do; Items = $sel; Xoa = $x }
+    } catch { Log "Khong mo duoc bang chon: $($_.Exception.Message)" 'Yellow'; return $null }
+}
+
+function Show-May {
+    Write-Host ''; Write-Host 'THONG TIN MAY NAY (de so voi may kia):' -ForegroundColor Cyan
+    Log "  Ten may: $env:COMPUTERNAME   Windows: $Build.$Ubr"
+    $sid = ''; try { $sid = "$(@(Get-LocalUser -ErrorAction Stop)[0].SID.AccountDomainSid)" } catch {}
+    if ($sid) { Log "  SID    : $sid"; if ($Build -ge 26100) { Why 'hai may Windows 11 24H2 / 25H2 co SID GIONG NHAU (ghost khong chay Sysprep) se bi Windows chan chia se, sua cac muc tren khong het. Phai chay Sysprep hoac cai lai mot may.' } }
+}
+
+function Main {
+    Write-Host ''
+    Write-Host '=== SUA LOI MAY IN - May tinh Tuan Duong ===' -ForegroundColor Cyan
+    if ($Build -lt 10240) { Log 'Chi ho tro Windows 10 va 11.' 'Red'; return }
+    try {      # cua so chay bang tai khoan quan tri khac thi van doc chinh sach cua nguoi dang dung may
+        $me = "$([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)"
+        $sid = "$(@(Get-CimInstance Win32_Process -Filter "Name='explorer.exe'" -ErrorAction Stop | ForEach-Object { (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid).Sid })[0])"
+        if ($sid -and $sid -ne $me) { $script:UserRoot = $sid }
+    } catch {}
+    foreach ($x in @(Read-Backup)) { [void]$script:Undo.Add($x) }
+    $script:CanKhoiDong = $false
+    $list = @(Get-Loi)
+    $r = Show-Picker $list ($script:Undo.Count -gt 0)
+    if (-not $r) {
+        $c = ''; for ($i = 0; $i -lt $list.Count; $i++) { if ($list[$i].Cot -ne $c) { $c = $list[$i].Cot; Log "  $($TenCot[$c])" 'Cyan' }; Write-Host ('  {0,2} = {1}' -f ($i + 1), (Get-Nhan $list[$i])) }
+        Log '  X  = Xoa lenh in ket      T = Tai 3 file Spooler ve Desktop      K = Khoi phuc 3 file Spooler      H = Hoan tac' 'Cyan'
+        $s = "$(Read-Host 'Go so ma loi, cach nhau dau phay, hoac X / T / K / H. Enter = thoat')".Trim().ToUpper()
+        $n = @([regex]::Matches($s, '\d+') | ForEach-Object { [int]$_.Value }); $pick = @(for ($i = 0; $i -lt $list.Count; $i++) { if ($n -contains ($i + 1)) { $list[$i] } })
+        $do = ''; if ($s -match 'H') { $do = 'undo' } elseif ($s -match 'T') { $do = 'tai' } elseif ($s -match 'K') { $do = 'khoiphuc' } elseif ($pick.Count -or $s -match 'X') { $do = 'sua' }
+        $r = [pscustomobject]@{ Do = $do; Items = $pick; Xoa = ($s -match 'X') }
+    }
+    Write-Host ''
+    if ($r.Do -eq 'undo') { Undo-All; return }
+    if ($r.Do -eq 'tai') { Save-Spooler; return }
+    if ($r.Do -eq 'khoiphuc') { Restore-Spooler; return }
+    if (-not $r.Do) { Log 'Khong thay doi gi.'; return }
+    if (-not @($r.Items).Count -and -not $r.Xoa) { Log 'Chua tich ma loi nao. Bam M de quay lai menu.' 'Yellow'; return }
+
+    $da = @{}; $err = 0
+    foreach ($l in $r.Items) {
+        Log "$($l.Ma)" 'Cyan'; Why $l.Vi; $bad = 0
+        foreach ($v in $l.Viec) {
+            if ($da.ContainsKey($v)) { if ($da[$v]) { $bad++ }; continue }      # nhieu ma loi dung chung mot viec
+            $da[$v] = $false
+            try { & "Do-$v" } catch { $da[$v] = $true; $bad++; Log "     Loi: $($_.Exception.Message)" 'Yellow' }
+        }
+        if ($bad) { $err++; Log '  [!] Chua lam du' 'Yellow' } else { Log '  [x] Da kiem tra va xu ly' 'Green' }
+        if ($l.Kia) { Log "     $($l.Kia)" 'White' }
+        Write-Host ''
+    }
+    if (-not @(Restart-Spooler $r.Xoa)[-1]) { $err++ }
+    Show-May
+    Write-Host ''; Write-Host 'KET QUA:' -ForegroundColor Cyan
+    if ($err) { Log '  Co muc chua lam duoc, xem dong mau vang o tren.' 'Yellow' } else { Log '  Da xu ly xong tren may nay. Thu ket noi lai may in, chu y dong huong dan o tung ma loi.' 'Green' }
+    if ($script:CanKhoiDong) { Log '  Khoi dong lai may de co hieu luc.' 'Yellow' }
+    if (@($r.Items | Where-Object { $_.Giam }).Count) { Log '  Muc da chon co giam bao mat. Khong can nua thi chay lai va bam Hoan tac.' 'Yellow' }
+}
+
+function Wait-End {
+    # Tra ve noi dung lenh ban dau neu nguoi dung muon quay lai menu, rong neu tat cua so
+    while ($true) {
+        Write-Host ''
+        Write-Host '  M roi Enter = quay lai menu' -ForegroundColor Cyan
+        Write-Host '  Enter       = tat cua so' -ForegroundColor Cyan
+        $a = "$(Read-Host '  Chon')".Trim()
+        if (-not $a) { return '' }
+        if ($a -ne 'M') { continue }
+        try { return "$(Invoke-RestMethod "$RawUrl/$env:TD_MENU.ps1" -TimeoutSec 60 -ErrorAction Stop)" }
+        catch { Write-Host '  Khong tai lai duoc menu. Kiem tra mang roi bam M lan nua.' -ForegroundColor Yellow }
+    }
+}
+
+try { Main } catch { Log "LOI: $($_.Exception.Message) (dong $($_.InvocationInfo.ScriptLineNumber))" 'Red'; Why 'loi ngoai du kien. Chup man hinh nay de kiem tra.' }
+$again = Wait-End
+if ($again) { Clear-Host; $again | Invoke-Expression } elseif ($Host.Name -eq 'ConsoleHost') { exit }
+}
