@@ -89,13 +89,15 @@ Tự nhận hãng máy, kể cả máy lắp ráp (xem theo bo mạch chủ). C�
 
 Cài xong, lệnh này tự lấy tiếp driver còn thiếu từ Microsoft Update Catalog; riêng driver audio và touchpad chỉ dùng bản của hãng. Máy Lenovo, ASUS, MSI, Gigabyte, Acer và HP phổ thông còn được cập nhật Wi-Fi, Bluetooth và phần mềm audio từ Microsoft Store. Không tự cập nhật BIOS. `lib/LSUClient-1.8.2.zip` là module [LSUClient](https://github.com/jantari/LSUClient) của jantari, giấy phép MIT.
 
-## Sửa lỗi máy in chia sẻ qua mạng
+## Sửa lỗi máy in
 
 ```powershell
 irm https://tuanduongpc.com/i/mayin | iex
 ```
 
 Tích mã lỗi đang gặp (0x0000011b, 0x00000709, 0x00000bcb…) theo cột Máy trạm, Máy chủ hoặc Cả 2 máy. Giá trị cũ được lưu lại, bấm **Hoàn tác** để trả về. Mục màu đỏ có giảm bảo mật, chỉ dùng khi cần.
+
+Nhóm **Máy in cắm thẳng vào máy này**: Canon 2900 báo Communication Error, không cài được driver máy in, lỗi 0x709 khi đặt máy in mặc định, nhận lệnh nhưng không in.
 
 Ba file `spoolsv.exe`, `localspl.dll`, `win32spl.dll` tải từ máy chủ symbol của Microsoft (`msdl.microsoft.com`), chọn đúng bản theo số build của máy, đối chiếu SHA-256 và chữ ký Microsoft. Bảng tra phiên bản lấy từ dự án [Winbindex](https://github.com/m417z/winbindex).
 

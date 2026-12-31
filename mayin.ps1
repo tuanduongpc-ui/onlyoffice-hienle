@@ -1,4 +1,4 @@
-# Sua loi may in chia se qua mang LAN - May tinh Tuan Duong
+# Sua loi may in: chia se qua mang, may in USB, Print Spooler - May tinh Tuan Duong
 # Cach dung: irm https://tuanduongpc.com/i/mayin | iex   (hoac chon so 7 trong i/driver)
 # Gia tri cu duoc luu lai truoc khi sua, bam Hoan tac de tra ve nhu cu
 & {
@@ -130,6 +130,15 @@ function Get-Loi {
         Vi = 'co chinh sach Point and Print chan ket noi, hoac driver doi cu khong dong goi kieu moi (Package-aware).'; Kia = 'Van loi thi cai driver moi cua hang len may tram truoc.' }
     [pscustomobject]@{ Ma = '0x00000006'; Cot = '2'; Giam = $false; Viec = @('Mang', 'Driver'); Ghi = ''
         Vi = 'ket noi toi may in cu khong con dung, hoac hai may khong thay nhau trong mang.'; Kia = 'Xoa may in mang cu tren may tram roi ket noi lai.' }
+    # M = may in cam thang vao may nay
+    [pscustomobject]@{ Ma = 'Canon 2900: Communication Error'; Cot = 'M'; Giam = $false; Viec = @('Canon'); Ghi = ''
+        Vi = 'driver Canon gui lenh sang cong USB cu, tat giao tiep hai chieu, hoac cap / nguon may in co van de.'; Kia = 'Van loi: rut cap USB cam sang lo khac o phia sau may, khong qua bo chia USB, bat lai may in roi chay lai muc nay.' }
+    [pscustomobject]@{ Ma = 'Khong cai duoc driver may in'; Cot = 'M'; Giam = $false; Viec = @('MoCai', 'Driver', 'QuetLai'); Ghi = ''
+        Vi = 'che do in bao ve cua Windows 11, chinh sach chan cai thiet bi, dich vu bi tat, hoac driver cu bi hong con sot lai.'; Kia = 'Gio chay lai bo cai driver cua hang: dung ban 64-bit cho Windows 64-bit, chuot phai > Run as administrator, chi cam cap USB khi bo cai yeu cau.' }
+    [pscustomobject]@{ Ma = '0x709 khi dat may in mac dinh'; Cot = 'M'; Giam = $false; Viec = @('MacDinh'); Ghi = ''
+        Vi = 'gia tri may in mac dinh trong registry bi hong, bi khoa quyen, hoac Windows dang tu quan ly may in mac dinh.'; Kia = 'Loi 0x709 khi KET NOI may in mang thi dung muc 0x00000709 o cot Ca 2 may.' }
+    [pscustomobject]@{ Ma = 'Nhan lenh nhung khong in'; Cot = 'M'; Giam = $false; Viec = @('KhongIn'); Ghi = 'xoa lenh dang cho'
+        Vi = 'may in dang tam dung / Offline, sai cong, hoac mot lenh in loi chan cac lenh sau.'; Kia = 'In thu mot trang. Van khong in: tat may in 30 giay, kiem tra giay, muc va den bao loi tren may in.' }
 }
 
 function Do-Rpc { Set-Tweak "$Pol\RPC" 'RpcUseNamedPipeProtocol' 'DWord' 1; Log '     Da cho may nay ket noi may in qua Named Pipes.' }
@@ -207,6 +216,154 @@ function Do-ChinhSach {
     $k = "$Prn\Providers\LanMan Print Services\Servers"; $x = Read-Reg $k 'AddPrinterDrivers'
     if ($x -and [int]$x.Value -ne 0) { Set-Tweak $k 'AddPrinterDrivers' 'DWord' 0; $n++; Log '     Da go chinh sach cam nguoi dung cai driver may in.' }
     if (-not $n) { Log '     May nay khong co chinh sach nao chan may in.' 'Yellow'; Why 'loi nay thuong do driver doi cu. Cai driver moi cua hang len may tram truoc, roi ket noi lai.' }
+}
+
+# ---------- May in cam thang vao may nay ----------
+$Usb = "$Prn\Monitors\USB Monitor"
+function Test-Mien { try { return [bool](Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).PartOfDomain } catch { return $false } }
+function Remove-Tweak([string]$Path, [string]$Name) {
+    $old = Read-Reg $Path $Name; if (-not $old) { return }
+    Add-Undo ([pscustomobject]@{ T = 'R'; P = $Path; N = $Name; H = $true; K = $old.Kind; V = $old.Value; New = @() }); Remove-Reg $Path $Name
+}
+function Get-UsbIn {
+    # May in USB dang cam va bat. Ten cong nam o cuoi InstanceId: USBPRINT\CANONLBP2900\7&xxxx&0&USB001
+    @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { "$($_.InstanceId)" -like 'USBPRINT\*' } | ForEach-Object {
+        $m = [regex]::Match("$($_.InstanceId)", '^USBPRINT\\([^\\]+)\\.*?(USB\d{3})$'); if ($m.Success) { [pscustomobject]@{ May = $m.Groups[1].Value; Cong = $m.Groups[2].Value.ToUpper(); Id = "$($_.InstanceId)" } }
+    })
+}
+function Get-Rut([string]$T) { return ($T -replace '[^A-Za-z0-9]', '').ToUpper() }
+function Set-CongUsb($In) {
+    # Doi may in sang dung cong ma no dang cam. Tra ve: dung / doi / khong
+    $ds = @(Get-UsbIn); if (-not $ds.Count) { return 'khong' }
+    $so = [regex]::Match("$($In.DriverName) $($In.Name)", '\d{3,}').Value
+    $dv = @($ds | Where-Object { $so -and (Get-Rut $_.May).Contains($so) }); if (-not $dv.Count -and $ds.Count -eq 1) { $dv = $ds }
+    if (-not $dv.Count) { return 'khong' }
+    if (@($dv | Where-Object { $_.Cong -eq "$($In.PortName)" }).Count) { return 'dung' }
+    if (@(Get-PrinterPort -ErrorAction Stop | ForEach-Object { $_.Name }) -notcontains $dv[0].Cong) { return 'khong' }
+    $cu = "$($In.PortName)"; New-Undo 'Q' $In.Name '' $cu
+    Set-Printer -Name $In.Name -PortName $dv[0].Cong -ErrorAction Stop
+    Log "     $($In.Name): doi cong $cu -> $($dv[0].Cong)" 'Green'; return 'doi'
+}
+function Get-InThat {
+    # Bo may in ao va may in mang chia se
+    @(Get-Printer -ErrorAction Stop | Where-Object { "$($_.Type)" -ne 'Connection' -and "$($_.DriverName) $($_.Name)" -notmatch 'PDF|XPS|OneNote|Fax|Send To|AnyDesk|TeamViewer|UltraViewer' -and "$($_.PortName)" -notmatch '^(PORTPROMPT:|nul:|FILE:|SHRFAX:)$' })
+}
+function Find-Wmi([string]$Name) { return @(Get-CimInstance Win32_Printer -ErrorAction Stop | Where-Object { $_.Name -eq $Name })[0] }
+
+function Do-Canon {
+    $in = @(Get-InThat | Where-Object { "$($_.DriverName) $($_.Name)" -match 'LBP' })
+    if (-not $in.Count) {
+        Start-Process 'https://asia.canon/en/support/0100278201'; Why 'da mo trang driver LBP2900 cua Canon. Tai ve, giai nen, chay Setup.exe, chi cam cap USB khi bo cai yeu cau. Khong cai duoc thi chay muc Khong cai duoc driver may in.'
+        throw 'may nay chua cai driver Canon LBP'
+    }
+    foreach ($d in @(Get-Service -ErrorAction SilentlyContinue | Where-Object { "$($_.DisplayName)" -match 'Canon.*(Bidi|LBP|CAPT)' })) { try { Set-Dv $d.Name 'Automatic' } catch { Log "     Khong bat duoc dich vu $($d.DisplayName): $($_.Exception.Message)" 'Yellow' } }
+    foreach ($p in $in) {
+        try {
+            $w = Find-Wmi $p.Name
+            if ($w -and -not $w.EnableBIDI) { Set-CimInstance -InputObject $w -Property @{ EnableBIDI = $true } -ErrorAction Stop; New-Undo 'B' $p.Name '' ''; Log "     $($p.Name): da bat giao tiep hai chieu." }
+        } catch { Log "     $($p.Name): khong bat duoc giao tiep hai chieu: $($_.Exception.Message)" 'Yellow'; Why 'tu tich o Printer properties > Ports > Enable bidirectional support.' }
+        Get-PrintJob -PrinterName $p.Name -ErrorAction SilentlyContinue | Remove-PrintJob -ErrorAction SilentlyContinue
+    }
+    if (-not @(Get-UsbIn).Count) { Why 'cap USB long / hong, may in chua bat nguon, hoac cam qua bo chia USB. Kiem tra roi chay lai.'; throw 'Windows khong thay may in USB nao dang cam' }
+    $kq = @($in | ForEach-Object { @(Set-CongUsb $_)[-1] })
+    if ($kq -contains 'doi') { return }
+    # Cong da dung ma van loi: xoa danh sach cong USB cu de Windows tao lai
+    if (Test-Key "$Usb\UsbPortList") {
+        [void](New-Item -ItemType Directory -Path $Luu -Force); $f = Join-Path $Luu ('usbmon_{0}.reg' -f (Get-Date -Format 'yyyyMMdd_HHmmss'))
+        if ((Run-Exe 'reg.exe' @('export', $Usb, $f, '/y')) -or -not (Test-Path -LiteralPath $f)) { throw 'khong sao luu duoc danh sach cong USB' }
+        New-Undo 'G' $f '' ''
+        Stop-Service Spooler -Force -ErrorAction Stop
+        $xoa = Run-Exe 'reg.exe' @('delete', "$Usb\UsbPortList", '/f')
+        Start-Service Spooler -ErrorAction Stop
+        if ($xoa) { throw 'khong xoa duoc danh sach cong USB cu' }
+        Log '     Da xoa danh sach cong USB cu.'
+    }
+    foreach ($u in @(Get-UsbIn)) { try { Disable-PnpDevice -InstanceId $u.Id -Confirm:$false -ErrorAction Stop } catch {}; try { Enable-PnpDevice -InstanceId $u.Id -Confirm:$false -ErrorAction Stop } catch {} }
+    [void](Run-Exe (Join-Path $Sys 'pnputil.exe') @('/scan-devices')); Start-Sleep -Seconds 5
+    $kq = @($in | ForEach-Object { @(Set-CongUsb $_)[-1] })
+    if ($kq -contains 'dung' -or $kq -contains 'doi') { Log '     Windows da nhan lai cong USB cua may in.' 'Green'; return }
+    Why 'rut cap USB, cho 10 giay, cam lai roi chay lai muc nay. Khong duoc thi bam Hoan tac.'; throw 'chua thay cong USB cua may in'
+}
+
+function Do-MoCai {
+    $k = "$Pol\WPP"; $w = Read-Reg $k 'WindowsProtectedPrintMode'
+    $c = @(foreach ($n in 'DenyUnspecified', 'DenyDeviceClasses', 'DenyDeviceIDs', 'DenyRemovableDevices') { $x = Read-Reg 'HKLM\SOFTWARE\Policies\Microsoft\Windows\DeviceInstall\Restrictions' $n; if ($x -and [int]$x.Value) { $n } })
+    $a = Read-Reg "$Prn\Providers\LanMan Print Services\Servers" 'AddPrinterDrivers'
+    $co = ($w -and [int]$w.Value) -or $c.Count -or ($a -and [int]$a.Value)
+    if ($co -and (Test-Mien)) { Why 'may nay thuoc mang cong ty (domain), chinh sach do quan tri mang dat. Nho quan tri mang mo.'; throw 'chinh sach cong ty dang chan cai driver may in' }
+    if ($w -and [int]$w.Value) {
+        Set-Tweak $k 'WindowsProtectedPrintMode' 'DWord' 0; $g = Read-Reg $k 'WindowsProtectedPrintGroupPolicyState'; if ($g -and [int]$g.Value) { Set-Tweak $k 'WindowsProtectedPrintGroupPolicyState' 'DWord' 0 }
+        $script:CanKhoiDong = $true; Log '     Da tat che do in bao ve (Windows protected print mode), che do nay chan moi driver cua hang. Co giam bao mat, bam Hoan tac de bat lai.' 'Yellow'
+    }
+    foreach ($n in $c) { Set-Tweak 'HKLM\SOFTWARE\Policies\Microsoft\Windows\DeviceInstall\Restrictions' $n 'DWord' 0; Log "     Da go chinh sach chan cai thiet bi: $n." }
+    if ($a -and [int]$a.Value) { Set-Tweak "$Prn\Providers\LanMan Print Services\Servers" 'AddPrinterDrivers' 'DWord' 0; Log '     Da go chinh sach cam cai driver may in.' }
+    foreach ($n in 'CryptSvc', 'DeviceInstall', 'DsmSvc', 'PrintNotify', 'msiserver') { try { $s = Get-Service $n -ErrorAction SilentlyContinue; if ($s -and "$($s.StartType)" -eq 'Disabled') { Set-Dv $n 'Manual' } } catch { Log "     $($_.Exception.Message)" 'Yellow' } }
+    if (-not $co) { Log '     Khong co chinh sach nao chan cai driver.' }
+    try { $o = (Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$env:SystemDrive'" -ErrorAction Stop).FreeSpace; if ($null -ne $o -and $o -lt 1GB) { Log '     O dia he thong con duoi 1 GB, bo cai driver co the loi.' 'Yellow' } } catch {}
+}
+function Do-QuetLai {
+    # Go thiet bi may in dang bao loi de Windows nhan lai tu dau
+    foreach ($d in @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { "$($_.InstanceId)" -like 'USBPRINT\*' -and "$($_.Status)" -ne 'OK' })) {
+        if (Run-Exe (Join-Path $Sys 'pnputil.exe') @('/remove-device', "$($d.InstanceId)")) { Log "     Khong go duoc thiet bi loi: $($d.FriendlyName)" 'Yellow' } else { Log "     Da go thiet bi loi de nhan lai: $($d.FriendlyName)" }
+    }
+    [void](Run-Exe (Join-Path $Sys 'pnputil.exe') @('/scan-devices')); Log '     Da cho Windows quet lai thiet bi.'
+}
+
+function Do-MacDinh {
+    $cv = 'HKCU\SOFTWARE\Microsoft\Windows NT\CurrentVersion'; $k = "$cv\Windows"
+    $ds = @(Get-Printer -ErrorAction Stop); if (-not $ds.Count) { throw 'may nay chua co may in nao' }
+    Write-Host ''; for ($i = 0; $i -lt $ds.Count; $i++) { Write-Host "       $($i + 1) = $($ds[$i].Name)" }
+    $c = "$(Read-Host '     Go so may in muon dat lam mac dinh, Enter = bo qua')".Trim()
+    if ($c -notmatch '^\d+$' -or [int]$c -lt 1 -or [int]$c -gt $ds.Count) { throw 'chua chon may in' }
+    $ten = $ds[[int]$c - 1].Name
+    try { Write-Reg $k 'TD_Thu' 'String' '1'; Remove-Reg $k 'TD_Thu' }
+    catch {      # khoa bi mat quyen ghi: tra lai quyen cho chinh nguoi dung do
+        $x = Split-Reg $k; $sid = $script:UserRoot; if (-not $sid) { $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value }
+        $h = $x.Root.OpenSubKey($x.Sub, 'ReadWriteSubTree', [Security.AccessControl.RegistryRights]'ReadPermissions, ChangePermissions'); if (-not $h) { throw 'khong mo duoc khoa may in mac dinh' }
+        try { $q = $h.GetAccessControl('Access'); foreach ($n in $sid, 'S-1-5-32-544') { $q.SetAccessRule((New-Object Security.AccessControl.RegistryAccessRule((New-Object Security.Principal.SecurityIdentifier($n)), 'FullControl', 'ContainerInherit', 'None', 'Allow'))) }; $h.SetAccessControl($q) } finally { $h.Close() }
+        Log '     Da tra lai quyen ghi cho khoa may in mac dinh.'
+    }
+    foreach ($n in 'Device', 'UserSelectedDefault') { Remove-Tweak $k $n }
+    Set-Tweak $k 'LegacyDefaultPrinterMode' 'DWord' 1      # khong de Windows tu doi may in mac dinh
+    $ok = $false
+    if (-not $script:UserRoot) { try { $r = Invoke-CimMethod -InputObject (Find-Wmi $ten) -MethodName SetDefaultPrinter -ErrorAction Stop; $ok = ("$($r.ReturnValue)" -eq '0') } catch {} }
+    if (-not $ok) {      # cach du phong: ghi thang nhu Windows van ghi
+        $v = Read-Reg "$cv\Devices" $ten; $cong = 'winspool,Ne00:'; if ($v) { $cong = "$($v.Value)" }
+        Set-Tweak $k 'Device' 'String' "$ten,$cong"
+    }
+    $d = Read-Reg $k 'Device'; if (-not $d -or "$($d.Value)" -notlike "$($ten.Replace('[', '`['))*") { throw "Windows khong nhan $ten lam may in mac dinh" }
+    Log "     May in mac dinh: $ten" 'Green'
+}
+
+function Test-Tcp([string]$Ip, [int]$Port) { $t = New-Object Net.Sockets.TcpClient; try { return ($t.ConnectAsync($Ip, $Port).Wait(3000) -and $t.Connected) } catch { return $false } finally { $t.Dispose() } }
+function Do-KhongIn {
+    $script:XoaLenh = $true; $loi = 0
+    $ds = @(Get-InThat); if (-not $ds.Count) { throw 'may nay khong co may in nao cai truc tiep (may in chia se thi chay muc nay tren may chu)' }
+    foreach ($p in $ds) {
+        Log "     $($p.Name)  (cong $($p.PortName))" 'White'
+        try {
+            $w = Find-Wmi $p.Name
+            if ($w -and $w.WorkOffline) { Set-CimInstance -InputObject $w -Property @{ WorkOffline = $false } -ErrorAction Stop; Log '       Da bo che do Use Printer Offline.' 'Green' }
+            if ("$($p.PrinterStatus)" -match 'Paused') { [void](Invoke-CimMethod -InputObject $w -MethodName Resume -ErrorAction Stop); Log '       Da bo tam dung (Pause Printing).' 'Green' }
+        } catch { $loi++; Log "       Khong doi duoc trang thai: $($_.Exception.Message)" 'Yellow' }
+        $o = "HKLM\SYSTEM\CurrentControlSet\Hardware Profiles\Current\System\CurrentControlSet\Control\Print\Printers\$($p.Name)"; $x = Read-Reg $o 'PrinterOnLine'
+        if ($x -and [int]$x.Value -eq 0) { Set-Tweak $o 'PrinterOnLine' 'DWord' 1; Log '       Da go trang thai Offline con sot trong registry.' 'Green' }
+        if ("$($p.PortName)" -match '^USB\d+$') {
+            $u = @(Get-UsbIn)
+            if (-not $u.Count) { $loi++; Log '       Windows khong thay may in USB nao dang cam.' 'Yellow'; Why 'bat nguon may in, cam lai cap USB truc tiep vao may, khong qua bo chia.' }
+            else { switch (@(Set-CongUsb $p)[-1]) { 'dung' { Log '       Dung cong USB.' } 'khong' { Log '       May in nay hien khong cam vao may.' 'Yellow' } } }
+        } elseif ("$($p.PortName)" -match '^WSD') { Log '       Cong WSD hay mat ket noi.' 'Yellow'; Why 'nen them lai may in bang dia chi IP: Add printer > Add a printer using an IP address.' }
+        else {
+            $c = @(Get-CimInstance Win32_TCPIPPrinterPort -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $p.PortName })[0]
+            if ($c -and $c.HostAddress) {
+                $so = 9100; if ($c.PortNumber) { $so = [int]$c.PortNumber }
+                if (Test-Tcp $c.HostAddress $so) { Log "       Ket noi duoc toi $($c.HostAddress)." }
+                else { $loi++; Log "       Khong ket noi duoc toi $($c.HostAddress):$so" 'Yellow'; Why 'may in tat, mat mang, hoac da doi dia chi IP. In trang cau hinh tren may in de xem IP, sua o Printer properties > Ports > Configure Port.' }
+                if ($c.SNMPEnabled) { try { Set-CimInstance -InputObject $c -Property @{ SNMPEnabled = $false } -ErrorAction Stop; New-Undo 'M' $c.Name '' ''; Log '       Da tat SNMP Status, muc nay hay lam Windows bao Offline sai.' 'Green' } catch { Log "       Khong tat duoc SNMP Status: $($_.Exception.Message)" 'Yellow' } }
+            }
+        }
+    }
+    if ($loi) { throw 'co may in chua san sang, xem dong mau vang' }
 }
 
 function Restart-Spooler([bool]$XoaLenh) {
@@ -341,6 +498,9 @@ function Undo-All {
             if ($x.T -eq 'V') { try { Set-Service $x.P -StartupType Disabled -ErrorAction Stop } catch { Write-Reg "HKLM\SYSTEM\CurrentControlSet\Services\$($x.P)" 'Start' 'DWord' 4 } }
             elseif ($x.T -eq 'W') { Disable-NetFirewallRule -Name $x.P -ErrorAction Stop }
             elseif ($x.T -eq 'G') { if (Run-Exe 'reg.exe' @('import', $x.P)) { throw 'khong nap lai duoc file .reg' } }
+            elseif ($x.T -eq 'Q') { Set-Printer -Name $x.P -PortName $x.V -ErrorAction Stop }
+            elseif ($x.T -eq 'B') { Set-CimInstance -InputObject (Find-Wmi $x.P) -Property @{ EnableBIDI = $false } -ErrorAction Stop }
+            elseif ($x.T -eq 'M') { Get-CimInstance Win32_TCPIPPrinterPort -ErrorAction Stop | Where-Object { $_.Name -eq $x.P } | Set-CimInstance -Property @{ SNMPEnabled = $true } -ErrorAction Stop }
             elseif ($x.H) { Write-Reg $x.P $x.N $x.K $x.V }
             else { Remove-Reg $x.P $x.N; foreach ($k in @($x.New)) { if ($k -and -not (Remove-EmptyKey $k)) { break } } }
         } catch { $bad = @($x) + $bad; Log "  Khong tra lai duoc $($x.P) $($x.N): $($_.Exception.Message)" 'Yellow' }
@@ -351,7 +511,7 @@ function Undo-All {
 }
 
 # ---------- Bang chon ----------
-$TenCot = @{ 'T' = 'MAY TRAM (may di in nho)'; 'C' = 'MAY CHU (may cam may in)'; '2' = 'CA 2 MAY' }
+$TenCot = @{ 'T' = 'MAY TRAM (may di in nho)'; 'C' = 'MAY CHU (may cam may in)'; '2' = 'CA 2 MAY'; 'M' = 'MAY IN CAM THANG VAO MAY NAY' }
 function Get-Nhan($L) { $s = $L.Ma; if ($L.Ghi) { $s += "  ($($L.Ghi))" }; if ($L.Giam) { $s += '  (giam bao mat)' }; return $s }
 function Show-Picker($List, [bool]$HasUndo) {
     try {
@@ -360,18 +520,18 @@ function Show-Picker($List, [bool]$HasUndo) {
         $f = New-Object Windows.Forms.Form
         $f.Text = 'Sua loi may in - May tinh Tuan Duong'; $f.StartPosition = 'CenterScreen'; $f.TopMost = $true; $f.Font = New-Object Drawing.Font('Segoe UI', 10)
         $area = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
-        $f.Size = New-Object Drawing.Size([math]::Min(1160, $area.Width - 20), [math]::Min(470, $area.Height - 20))
-        $tb = New-Object Windows.Forms.TableLayoutPanel; $tb.Dock = 'Fill'; $tb.ColumnCount = 3; $tb.RowCount = 1; $tb.Padding = New-Object Windows.Forms.Padding(8, 0, 8, 0)
+        $f.Size = New-Object Drawing.Size([math]::Min(1160, $area.Width - 20), [math]::Min(580, $area.Height - 20))
+        $tb = New-Object Windows.Forms.TableLayoutPanel; $tb.Dock = 'Fill'; $tb.ColumnCount = 3; $tb.RowCount = 2; [void]$tb.RowStyles.Add((New-Object Windows.Forms.RowStyle('Percent', 100))); [void]$tb.RowStyles.Add((New-Object Windows.Forms.RowStyle('Absolute', 96))); $tb.Padding = New-Object Windows.Forms.Padding(8, 0, 8, 0)
         $tip = New-Object Windows.Forms.ToolTip; $box = @(); $cot = 0
-        foreach ($c in 'T', 'C', '2') {
-            [void]$tb.ColumnStyles.Add((New-Object Windows.Forms.ColumnStyle('Percent', 33.3)))
+        foreach ($c in 'T', 'C', '2', 'M') {
+            if ($c -ne 'M') { [void]$tb.ColumnStyles.Add((New-Object Windows.Forms.ColumnStyle('Percent', 33.3))) }
             $gb = New-Object Windows.Forms.GroupBox; $gb.Text = $TenCot[$c]; $gb.Dock = 'Fill'
-            $p = New-Object Windows.Forms.FlowLayoutPanel; $p.Dock = 'Fill'; $p.FlowDirection = 'TopDown'; $p.WrapContents = $false; $p.AutoScroll = $true
+            $p = New-Object Windows.Forms.FlowLayoutPanel; $p.Dock = 'Fill'; $p.FlowDirection = 'TopDown'; $p.WrapContents = $false; $p.AutoScroll = $true; if ($c -eq 'M') { $p.FlowDirection = 'LeftToRight'; $p.WrapContents = $true }
             foreach ($l in @($List | Where-Object { $_.Cot -eq $c })) {
                 $k = New-Object Windows.Forms.CheckBox; $k.Text = Get-Nhan $l; $k.AutoSize = $true; $k.Tag = $l; if ($l.Giam) { $k.ForeColor = [Drawing.Color]::Firebrick }
                 $tip.SetToolTip($k, "Nguyen nhan: $($l.Vi)"); $p.Controls.Add($k); $box += $k
             }
-            $gb.Controls.Add($p); $tb.Controls.Add($gb, $cot, 0); $cot++
+            $gb.Controls.Add($p); if ($c -eq 'M') { $tb.Controls.Add($gb, 0, 1); $tb.SetColumnSpan($gb, 3) } else { $tb.Controls.Add($gb, $cot, 0); $cot++ }
         }
         $top = New-Object Windows.Forms.Label; $top.Dock = 'Top'; $top.Height = 34; $top.TextAlign = 'MiddleLeft'; $top.Padding = New-Object Windows.Forms.Padding(12, 0, 0, 0)
         $top.Text = 'Tich dung ma loi dang gap. Muc mau do co giam bao mat, chi dung khi can. Gia tri cu duoc luu de hoan tac.'
@@ -406,7 +566,7 @@ function Main {
         if ($sid -and $sid -ne $me) { $script:UserRoot = $sid }
     } catch {}
     foreach ($x in @(Read-Backup)) { [void]$script:Undo.Add($x) }
-    $script:CanKhoiDong = $false
+    $script:CanKhoiDong = $false; $script:XoaLenh = $false
     $list = @(Get-Loi)
     $r = Show-Picker $list ($script:Undo.Count -gt 0)
     if (-not $r) {
@@ -436,10 +596,10 @@ function Main {
         if ($l.Kia) { Log "     $($l.Kia)" 'White' }
         Write-Host ''
     }
-    if (-not @(Restart-Spooler $r.Xoa)[-1]) { $err++ }
+    if (-not @(Restart-Spooler ([bool]($r.Xoa -or $script:XoaLenh)))[-1]) { $err++ }
     Show-May
     Write-Host ''; Write-Host 'KET QUA:' -ForegroundColor Cyan
-    if ($err) { Log '  Co muc chua lam duoc, xem dong mau vang o tren.' 'Yellow' } else { Log '  Da xu ly xong tren may nay. Thu ket noi lai may in, chu y dong huong dan o tung ma loi.' 'Green' }
+    if ($err) { Log '  Co muc chua lam duoc, xem dong mau vang o tren.' 'Yellow' } else { Log '  Da xu ly xong tren may nay. Thu in lai, chu y dong huong dan o tung ma loi.' 'Green' }
     if ($script:CanKhoiDong) { Log '  Khoi dong lai may de co hieu luc.' 'Yellow' }
     if (@($r.Items | Where-Object { $_.Giam }).Count) { Log '  Muc da chon co giam bao mat. Khong can nua thi chay lai va bam Hoan tac.' 'Yellow' }
 }

@@ -1143,7 +1143,7 @@ function Show-Menu {
         @('wifi.ps1',      'Chi cap nhat Wi-Fi va Bluetooth', ''),
         @('tinhchinh.ps1', 'Tinh chinh Windows 10 / 11 sau khi cai', ''),
         @('tool.ps1',      'Cai phan mem (Zalo, Chrome, Zoom, WinRAR, ONLYOFFICE...)', ''),
-        @('mayin.ps1',     'Sua loi may in (loi chia se qua mang, tai va khoi phuc 3 file Spooler)', '')
+        @('mayin.ps1',     'Sua loi may in (chia se qua mang, Canon 2900, khong cai duoc driver, 3 file Spooler)', '')
     )
     $tin = ''
     while ($true) {
