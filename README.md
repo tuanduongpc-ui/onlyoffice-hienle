@@ -45,6 +45,7 @@ Lệnh này mở **menu chính**. Gõ số rồi Enter, mỗi mục chạy trong
 | 5 | Tinh chỉnh Windows 10/11 | `irm https://tuanduongpc.com/i/tinhchinh \| iex` |
 | 6 | Cài phần mềm, gồm ONLYOFFICE | `irm https://tuanduongpc.com/i/tool \| iex` |
 | 7 | Sửa lỗi máy in, tải và khôi phục 3 file Spooler | `irm https://tuanduongpc.com/i/mayin \| iex` |
+| 8 | Sửa lỗi chia sẻ thư mục qua mạng LAN | `irm https://tuanduongpc.com/i/lan \| iex` |
 
 Mục 3: quét thiết bị thiếu driver, tải song song từ Microsoft Update Catalog (tra theo Hardware ID, kiểm tra mã băm), Windows Update chỉ chạy khi vẫn còn thiếu. Phần còn thiếu có liên kết hãng trong báo cáo trên Desktop. Cuối cùng cài driver và phần mềm audio (Dell, Lenovo, ASUS lấy bản của hãng).
 
@@ -100,6 +101,23 @@ Tích mã lỗi đang gặp (0x0000011b, 0x00000709, 0x00000bcb…) theo cột M
 Nhóm **Máy in cắm thẳng vào máy này**: Canon 2900 báo Communication Error, không cài được driver máy in, lỗi 0x709 khi đặt máy in mặc định, nhận lệnh nhưng không in.
 
 Ba file `spoolsv.exe`, `localspl.dll`, `win32spl.dll` tải từ máy chủ symbol của Microsoft (`msdl.microsoft.com`), chọn đúng bản theo số build của máy, đối chiếu SHA-256 và chữ ký Microsoft. Bảng tra phiên bản lấy từ dự án [Winbindex](https://github.com/m417z/winbindex).
+
+## Sửa lỗi chia sẻ mạng LAN
+
+```powershell
+irm https://tuanduongpc.com/i/lan | iex
+```
+
+| Lỗi | Chạy trên |
+|---|---|
+| An extended error has occurred | Máy truy cập |
+| 0x800704f8 (chặn truy cập khách) | Máy truy cập |
+| Blank Password Restriction | Máy chia sẻ |
+| You do not have permission to access | Máy chia sẻ |
+| This account is currently disabled | Máy chia sẻ |
+| 0x80070035 The network path was not found | Cả 2 máy |
+
+Cách an toàn nhất: trên máy chia sẻ chọn **Tạo tài khoản chia sẻ có mật khẩu**, trên máy truy cập chọn **Nhớ tài khoản để vào máy chia sẻ**. Mục màu đỏ có giảm bảo mật, chỉ dùng trong mạng nhà / cửa hàng và bị bỏ qua trên máy thuộc domain công ty. Giá trị cũ được lưu lại, bấm **Hoàn tác** để trả về.
 
 ## Tải phần mềm thông dụng (Zalo, Chrome, Zoom, TreeSize Free, WinRAR, Cốc Cốc, UltraViewer, EVKey, Update Time, .NET 3.5, ONLYOFFICE)
 
