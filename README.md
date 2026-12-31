@@ -39,7 +39,7 @@ Lệnh này mở **menu chính**. Gõ số rồi Enter, mỗi mục chạy trong
 | Số | Việc | Lệnh riêng |
 |---|---|---|
 | 1 | Cấu hình Windows Update | `irm https://tuanduongpc.com/i/update \| iex` |
-| 2 | Driver chính hãng (Dell, HP, Lenovo…) | `irm https://tuanduongpc.com/i/hang \| iex` |
+| 2 | Driver chính hãng: Enter = máy tính (Dell, HP, Lenovo…), P = máy in | `irm https://tuanduongpc.com/i/hang \| iex`, `irm https://tuanduongpc.com/i/inan \| iex` |
 | 3 | Driver thiếu + cập nhật driver đang có + Wi-Fi, Bluetooth + audio | (chỉ có trong menu) |
 | 4 | Chỉ Wi-Fi và Bluetooth | `irm https://tuanduongpc.com/i/wifi \| iex` |
 | 5 | Tinh chỉnh Windows 10/11 | `irm https://tuanduongpc.com/i/tinhchinh \| iex` |
@@ -109,7 +109,7 @@ Ba file `spoolsv.exe`, `localspl.dll`, `win32spl.dll` tải từ máy chủ symb
 irm https://tuanduongpc.com/i/inan | iex
 ```
 
-Hoặc bấm **Cài driver máy in** trong menu 7. Tự nhận máy in USB đang cắm; máy in mạng thì nhập địa chỉ IP.
+Hoặc vào menu 2 rồi bấm **P**, hoặc bấm **Cài driver máy in** trong menu 7. Tự nhận máy in USB đang cắm; máy in mạng thì nhập địa chỉ IP.
 
 | Hãng | Cách cài |
 |---|---|
