@@ -113,10 +113,11 @@ Hoặc bấm **Cài driver máy in** trong menu 7. Tự nhận máy in USB đang
 
 | Hãng | Cách cài |
 |---|---|
-| HP | Tự tải driver dùng chung (máy hiểu PCL) hoặc gói riêng cho LaserJet 1018/1020/1022 từ `ftp.hp.com`. Máy khác: mở trang HP |
-| Samsung | Tự tải Samsung Universal Print Driver từ `ftp.hp.com` |
+| HP | Tự tải từ `ftp.hp.com`: driver dùng chung cho máy hiểu PCL, gói riêng cho 1018/1020/1022, M1005, 103/107/108, M28–M31, M130fn/M132fn |
+| Epson dòng L | Tự tải bộ cài đúng mã máy từ `download.ebz.epson.net` |
 | Pantum | Tự tìm đúng mã máy trên trang Pantum rồi tải |
-| Canon, Epson, Brother | Mở đúng trang hãng, bạn bấm tải và đồng ý điều khoản; công cụ tự nhận file và cài tiếp |
+| Samsung | Tự tải Samsung Universal Print Driver từ `ftp.hp.com` |
+| Canon, Brother | Mở đúng trang tải của mã máy, bạn đồng ý điều khoản rồi bấm tải; công cụ tự nhận file và cài tiếp |
 
 Bộ cài phải có chữ ký số của hãng. File không ký chỉ được cài khi tải đúng từ máy chủ hãng và bạn đồng ý.
 

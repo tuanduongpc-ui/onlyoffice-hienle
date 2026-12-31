@@ -40,14 +40,58 @@ $HpChung = @('https://ftp.hp.com/pub/softlib/software13/printers/UPD/upd-pcl6-wi
 $Hp1020  = 'https://ftp.hp.com/pub/softlib/software12/COL22237/bi-101596-3/lj1018_1020_1022-HB-pnp-win64-en.exe'
 $SsChung = 'https://ftp.hp.com/pub/softlib/software13/printers/SS/SL-M3370FD/SamsungUniversalPrintDriver3_V3.00.16.0101.01.exe'
 
+# May HP khong dung duoc driver chung: goi day du cua dung dong may
+$HpRieng = @(
+    @{ Ma = '^(1018|1020|1022)[A-Z]*$'; Url = $Hp1020 }
+    @{ Ma = '^M?1005$'; Url = 'https://ftp.hp.com/pub/softlib/software12/COL51478/ma-124621-1/LJM1005_Full_Solution.exe' }
+    @{ Ma = '^10[378][AWR]?$'; Url = 'https://ftp.hp.com/pub/softlib/software13/printers/Laser103_107/HP_Laser_103_107_108_Full_Software_Driver_V1.22.exe' }
+    @{ Ma = '^M(28|29|30|31)A$'; Url = 'https://ftp.hp.com/pub/softlib/software13/printers/LJ/M28/Full_Webpack-46.5.2645-LJM28-M31_U_Full_Webpack.exe' }
+    @{ Ma = '^M(28|29|30|31)W$'; Url = 'https://ftp.hp.com/pub/softlib/software13/printers/LJ/M28/Full_Webpack-46.5.2645-LJM28-M31_UWL_Full_Webpack.exe' }
+    @{ Ma = '^M(130FN|132FN|132FP|134FN)$'; Url = 'https://ftp.hp.com/pub/softlib/software13/printers/COL71129/Full_Webpack-44.11.2775-LJM129-M134_UW_4_1_Full_Webpack.exe' }
+)
+# Trang tai cua Canon theo dong may, ban Windows 64-bit
+$CanonTrang = @(
+    @{ Ma = '^(LBP)?2900'; Id = '0100278201' }
+    @{ Ma = '^(LBP)?3300'; Id = '0100276401' }
+    @{ Ma = '^(LBP)?603[03]'; Id = '0101058901' }
+    @{ Ma = '^(LBP)?6230'; Id = '0101059301' }
+    @{ Ma = '^(LBP)?8100'; Id = '0100671501' }
+    @{ Ma = '^(LBP)?(121|122|171|172|212|214|215|223|226|228|236|243|246|248|251|253|312|325|351|352|361|6130|6780|8780)(?!\d)'; Id = '0101310501' }
+    @{ Ma = '^MF221'; Id = '0100621802' }
+    @{ Ma = '^MF235'; Id = '0100772502' }
+    @{ Ma = '^(MF)?241'; Id = '0100772902' }
+    @{ Ma = '^MF24[469]'; Id = '0100772901' }
+    @{ Ma = '^MF26[14679].*II$'; Id = '0101193901' }
+    @{ Ma = '^MF26[14679]'; Id = '0100973401' }
+    @{ Ma = '^MF27[1245]'; Id = '0101285601' }
+    @{ Ma = '^MF42[469]'; Id = '0100935901' }
+    @{ Ma = '^MF44[1359]'; Id = '0101042201' }
+    @{ Ma = '^MF46[159][A-Z]*$'; Id = '0101190801' }
+    @{ Ma = '^G1010'; Id = '0100911416' }
+    @{ Ma = '^G1020'; Id = '0101091203' }
+    @{ Ma = '^IX68'; Id = '0100683114' }
+    @{ Ma = '^CP1300'; Id = '0100892509' }
+)
+
 function Get-HangMay([string]$T) {
     # Tach hang va ma may tu ten bat ky, vd CANONLBP2900, HEWLETT-PACKARDHP_LASERJET_P2055DN, Brother HL-L2321D series
     $t = $T.Replace('_', ' ').Trim(); $h = ''
     foreach ($k in 'Samsung', 'Canon', 'Epson', 'Brother', 'Pantum') { if ($t -match $k) { $h = $k; break } }
     if (-not $h -and $t -match 'Hewlett|\bHP|LaserJet|DeskJet|OfficeJet|Smart ?Tank|Ink ?Tank') { $h = 'HP' }
-    $s = $t -replace '(?i)Hewlett-?Packard|Samsung|Canon|Seiko|Epson|Brother|Pantum', ' ' -replace '(?i)^(\s*HP)+(?=[\s_])', ' '
+    $s = $t -replace '(?i)Hewlett-?Packard|Samsung|Canon|Seiko|Epson|Brother|Pantum', ' ' -replace '(?i)^(\s*HP)+(?=[\s_-])', ' '
+    # 'LBP 122DW', 'MFC - L2701D', 'BM5100 ADW' viet lien lai
+    $s = $s -replace '(?i)\b(MFC|DCP|HL)\s*-?\s*(?=[A-Z]{0,2}\d{3,5})', '$1-' -replace '(?i)\b(LBP|MF|BM|BP|CP)\s*-?\s+-?\s*(?=\d{3,5})', '$1' -replace '(?i)(\d{3,5})\s+(ADW|FDW|FDN|DW|DN)\b', '$1$2'
     $m = [regex]::Match($s, '(?i)(?<![A-Z0-9])(?:(?:HL|DCP|MFC|FAX|SL|SCX|CLP|CLX|ML|LBP|MF|TS|TR|MG|MP|IP|IX|GM?|E|WF|ET|XP|BP|CP|CM|BM|LQ|PLQ)-?)?[A-Z]{0,2}\d{3,5}[A-Z]{0,4}(?![A-Z0-9])')
     $ma = $m.Value.ToUpper(); if (-not $ma) { $ma = [regex]::Match($s, '(?i)[A-Z]{0,5}-?\d{3,5}[A-Z]{0,4}').Value.ToUpper() }
+    if (-not $ma) { $ma = [regex]::Match($s, '(?i)(?<![A-Z0-9])M(28|29|30|31)[AW](?![A-Z0-9])').Value.ToUpper() }
+    $ma = $ma -replace '^HP(?=\d)', ''
+    if ($h -eq 'Epson') { if ($ma -match '^G\d{4}') { $h = 'Canon'; Log '  G1010, G2010... la may Canon, khong phai Epson. Da doi sang Canon.' 'Yellow' } else { $ma = $ma -replace '^1(1\d{3}|3\d{3})$', 'L$1' -replace '^(?=1[123]\d{2}$)', 'L' } }
+    if (-not $h) {
+        # Khong go ten hang: doan theo ma may
+        if ($ma -match '^(LBP|MF\d|IX\d|G\d{4}$)' -or $t -match 'Selphy|Pixma') { $h = 'Canon' } elseif ($ma -match '^(HL|DCP|MFC)') { $h = 'Brother' }
+        elseif ($ma -match '^(BM|BP|P2[25]\d\d|P30(10|12|18|2\d)|M6[5-8]\d\d|M7[12]\d\d)') { $h = 'Pantum' } elseif ($ma -match '^L\d{3,5}$') { $h = 'Epson' }
+    }
+    if ($h -eq 'Canon' -and $t -match '\bII\b') { $ma = "$ma II" }
     return [pscustomobject]@{ Hang = $h; Ma = $ma; Ten = ($t -replace '(?i)^(Hewlett-?Packard ?HP|HPHP)', 'HP' -replace '(?i)^(Samsung|Canon|Epson|Brother|Pantum)(?=\S)', '$1 ' -replace '\s+', ' ') }
 }
 
@@ -150,6 +194,7 @@ function Install-HpChung($M) {
     $cat = @(Get-ChildItem -LiteralPath $inf.DirectoryName -File -Filter '*.cat')
     if (-not $cat.Count -or @($cat | Where-Object { $k = Get-AuthenticodeSignature -LiteralPath $_.FullName; "$($k.Status)" -ne 'Valid' -or "$($k.SignerCertificate.Subject)" -notmatch $Hang['HP'].Ky }).Count) { Log '     Goi khong co chu ky hop le cua HP / Microsoft, khong cai.' 'Red'; return $false }
     if (-not @(Add-Inf $inf.FullName)[-1]) { return $false }
+    $script:ChiIn = $true
     if ($M.Id) { return $true }
     $ten = 'HP Universal Printing PCL 6'; Add-PrinterDriver -Name $ten -ErrorAction Stop
     $c = "IP_$($M.Ip)"; if (-not @(Get-PrinterPort -Name $c -ErrorAction SilentlyContinue).Count) { Add-PrinterPort -Name $c -PrinterHostAddress $M.Ip -ErrorAction Stop }
@@ -157,17 +202,28 @@ function Install-HpChung($M) {
     $M.In = $n; return $true
 }
 function Find-Pantum([string]$Ma) {
-    # Trang Pantum liet ke file tai truc tiep. Lay file Windows cua dung ma may
-    try { $h = (Invoke-WebRequest ('https://global.pantum.com/search/download-driver/?s=' + [uri]::EscapeDataString($Ma)) -UseBasicParsing -UserAgent $Agent -TimeoutSec 30 -ErrorAction Stop).Content } catch { Log "     Trang Pantum loi: $($_.Exception.Message)" 'Yellow'; return '' }
-    $cu = 0; $goc = $Ma -replace '(?<=\d)[A-Z]+$', ''
-    $ds = @(foreach ($m in [regex]::Matches($h, '(?i)href="(https://drivers\.pantum\.com/[^"]+)"')) {
-        $chu = [Net.WebUtility]::HtmlDecode(($h.Substring($cu, $m.Index - $cu) -replace '(?s)<(script|style).*?</\1>', ' ' -replace '<[^>]*>', ' ')); $cu = $m.Index + $m.Length
-        $chu = $chu.Substring([math]::Max(0, $chu.Length - 400)); $u = [Net.WebUtility]::HtmlDecode($m.Groups[1].Value)
-        if ($u -notmatch '(?i)windows' -or $u -notmatch '(?i)\.(exe|zip)$') { continue }
-        $plus = ($chu -match "(?i)$goc\w*\s*PLUS"); $dung = ($chu -match "(?i)(?<![A-Z0-9])$([regex]::Escape($Ma))(?![A-Z0-9])")
-        [pscustomobject]@{ Url = $u; Diem = 2 * [int]$dung - 3 * [int]$plus }
-    })
-    $x = @($ds | Sort-Object Diem -Descending)[0]; if ($x -and $x.Diem -gt 0) { return $x.Url } else { return '' }
+    # Trang Pantum liet ke file tai truc tiep, chia nhieu trang. Lay file Windows cua dung ma may
+    $goc = $Ma -replace '(?<=\d)[A-Z]+$', ''; $dong = $goc -replace '\d\d$', '00'
+    foreach ($tim in @($Ma, $goc, $dong | Select-Object -Unique)) {
+        $co = [regex]::Escape($tim); $ds = @()
+        for ($p = 1; $p -le 4; $p++) {
+            try { $h = (Invoke-WebRequest ("https://global.pantum.com/search/download-driver/?s=$tim" + $(if ($p -gt 1) { "&p=$p" })) -UseBasicParsing -UserAgent $Agent -TimeoutSec 30 -ErrorAction Stop).Content } catch { if ($p -eq 1) { Log "     Trang Pantum loi: $($_.Exception.Message)" 'Yellow'; return '' }; break }
+            $cu = 0; $link = @([regex]::Matches($h, '(?i)href="(https://drivers\.pantum\.com/[^"]+)"')); if (-not $link.Count) { break }
+            foreach ($m in $link) {
+                $chu = [Net.WebUtility]::HtmlDecode(($h.Substring($cu, $m.Index - $cu) -replace '(?s)<(script|style).*?</\1>', ' ' -replace '<[^>]*>', ' ')); $cu = $m.Index + $m.Length
+                $chu = $chu.Substring([math]::Max(0, $chu.Length - 400)); $u = [Net.WebUtility]::HtmlDecode($m.Groups[1].Value)
+                if ($u -notmatch '(?i)windows' -or $u -notmatch '(?i)\.(exe|zip)$') { continue }
+                $d = 0; if ($chu -match "(?i)(?<![A-Z0-9])$co(?![A-Z0-9])") { $d = 2 } elseif ($chu -match "(?i)(?<![A-Z0-9])$goc(?!\d)") { $d = 1 }
+                if ($chu -match "(?i)$goc\w*\s*PLUS|PLUS Series" -or $u -match '(?i)Plus') { $d -= 3 }
+                if ($chu -match 'Universal') { $d -= 0.5 }
+                $ds += [pscustomobject]@{ Url = $u; Diem = $d }
+            }
+            if (@($ds | Where-Object { $_.Diem -ge 2 }).Count) { break }
+        }
+        $x = @($ds | Sort-Object Diem -Descending)[0]
+        if ($x -and $x.Diem -gt 0) { if ($tim -eq $dong -and $goc -ne $dong) { Log "     Pantum khong ghi rieng ten $Ma, dung goi cua dong $dong." 'Yellow' }; return $x.Url }
+    }
+    return ''
 }
 
 function Install-TuDong($M) {
@@ -176,23 +232,53 @@ function Install-TuDong($M) {
     $u = ''
     switch ($M.Hang) {
         'HP' {
-            if ($M.Ma -match '^(1018|1020|1022)[A-Z]*$' -and $M.Ten -notmatch 'Tank|MFP') { if ($Arch -ne 'AMD64') { return $false }; $u = $Hp1020 }
+            $g = @($HpRieng | Where-Object { $M.Ma -match $_.Ma })[0]
+            if ($g -and $M.Ten -notmatch 'Tank|DeskJet|OfficeJet') { if ($g.Url -eq $Hp1020 -and $Arch -ne 'AMD64') { return $false }; $u = $g.Url }
             else { return (@(Install-HpChung $M)[-1] -eq $true) }
         }
         'Samsung' { $u = $SsChung }
+        'Epson'   { if ($M.Ma -match '^L\d{3,5}$' -and $Arch -eq 'AMD64') { $u = "https://download.ebz.epson.net/dsc/du/02/DriverDownloadInfo.do?LG2=VI&CN2=US&CTI=59&PRN=$($M.Ma)%20Series&OSC=W1064&DL" } }
         'Pantum'  { if ($M.Ma) { $u = @(Find-Pantum $M.Ma)[-1] } }
     }
     if (-not $u) { return $false }
-    $f = @(Get-Goi $u ([uri]::UnescapeDataString(([uri]$u).Segments[-1]) -replace '[^\w.-]', '_'))[-1]
+    $ten = "Epson_$($M.Ma).exe"; if ($M.Hang -ne 'Epson') { $ten = [uri]::UnescapeDataString(([uri]$u).Segments[-1]) -replace '[^\w.-]', '_' }
+    $f = @(Get-Goi $u $ten)[-1]
     if (-not $f) { return $false }
+    $b = New-Object byte[] 2; $s = [IO.File]::OpenRead($f); try { [void]$s.Read($b, 0, 2) } finally { $s.Close() }
+    if ([BitConverter]::ToString($b) -notin '4D-5A', '50-4B') { Log '     Hang tra ve trang web thay vi bo cai.' 'Yellow'; Why "hang khong co goi cho ma may $($M.Ma), hoac vua doi link."; return $false }
     if ($f -like '*.zip') { $d = Join-Path $Work 'goi'; Expand-Archive -LiteralPath $f -DestinationPath $d -Force; $f = "$(@(Get-ChildItem -LiteralPath $d -Recurse -File -Filter '*.exe' | Sort-Object { $_.Name -notmatch 'setup|install' })[0].FullName)"; if (-not $f) { return $false } }
     if (@(Test-Ky $f $M.Hang $true)[-1] -ne $true) { return $false }
     Run-Cai $f $usb; return $true
 }
 
 # ---------- Trang hang: nguoi dung bam tai, tool nhan file va cai ----------
+function Find-Canon([string]$Ma) {
+    # May chua co trong danh sach: tim trang cua may, roi tim goi Windows. Khong tim ra thi mo trang tim kiem
+    $web = 'https://asia.canon'; $so = $Ma -replace '(?<=\d)[A-Z]+( II)?$', ''; $tim = "$web/en/support/search?q=$([uri]::EscapeDataString($so))"
+    try {
+        $h = (Invoke-WebRequest $tim -UseBasicParsing -UserAgent $Agent -TimeoutSec 20 -ErrorAction Stop).Content; $k = $Ma -replace '[^A-Za-z0-9]', ''
+        $ds = @([regex]::Matches($h, '(?i)href="(/en/support/([^"/]+)/model)"') | ForEach-Object { [pscustomobject]@{ Url = $web + $_.Groups[1].Value; Ten = [uri]::UnescapeDataString($_.Groups[2].Value) -replace '[^A-Za-z0-9]', '' } })
+        $x = @($ds | Where-Object { $_.Ten -like "*$k" })[0]; if (-not $x) { $x = @($ds | Where-Object { $_.Ten -match "(?<!\d)$($so -replace '[^A-Za-z0-9]', '')(?!\d)" })[0] }
+        if (-not $x) { return $tim }
+        try {
+            $h = (Invoke-WebRequest $x.Url -UseBasicParsing -UserAgent $Agent -TimeoutSec 20 -ErrorAction Stop).Content; $bit = '32bit'; if ($Arch -eq 'AMD64') { $bit = '64bit' }
+            $g = @([regex]::Matches($h, '(?is)<a[^>]+href="(/en/support/\d{10})[^"]*"[^>]*>(.*?)</a>') | ForEach-Object {
+                $n = [Net.WebUtility]::HtmlDecode(($_.Groups[2].Value -replace '<[^>]*>', ' ')).Trim()
+                if ($n -notmatch 'Windows' -or $n -notmatch 'Driver' -or $n -match 'Linux|XPS|Patch|Windows (XP|7|8|Vista|Server)|\] Generic FAX|\(Mac') { return }
+                if ($n -match '(32|64)bit' -and $n -notmatch $bit) { return }
+                [pscustomobject]@{ Url = $web + $_.Groups[1].Value; Diem = 3 * [int]($n -match 'MFDrivers|MP Drivers') + 2 * [int]($n -match 'Printer Driver') - [int]($n -match 'Generic Plus (PCL|PS)') }
+            } | Sort-Object Diem -Descending)[0]
+            if ($g) { return $g.Url }
+        } catch { }
+        return $x.Url
+    } catch { return $tim }
+}
 function Get-Trang($M) {
-    if ($M.Hang -eq 'Canon' -and $M.Ma -match '2900') { return 'https://asia.canon/en/support/0100278201' }
+    if ($M.Hang -eq 'Canon' -and $M.Ma) {
+        $g = @($CanonTrang | Where-Object { $M.Ma -match $_.Ma })[0]; if ($g -and $Arch -eq 'AMD64') { return "https://asia.canon/en/support/$($g.Id)" }
+        return @(Find-Canon $M.Ma)[-1]
+    }
+    if ($M.Hang -eq 'Epson' -and $M.Ma -match '^(L|ET|XP|WF|M)-?\d') { return "https://support.epson.net/setupnavi/?PINF=setup&OSC=WS&LG2=VI&MKN=$($M.Ma)" }
     if ($M.Hang -eq 'Brother' -and $M.Ma) {
         $os = '10013'; if ([Environment]::OSVersion.Version.Build -ge 22000) { $os = '10068' } elseif ($Arch -eq 'x86') { $os = '10012' }
         $k = ($M.Ma -replace '[^A-Za-z0-9]', '').ToLower()
@@ -233,6 +319,7 @@ function Install-TuTrang($M) {
     Log "     Da mo trang $($M.Hang): $u" 'White'
     Log "     1. Tim may $($M.Ma) (da chep san, bam Ctrl+V de dan), chon dung ban Windows"
     Log '     2. Bam tai goi co chu Driver, dong y dieu khoan cua hang neu co'
+    if ($M.Hang -eq 'Canon' -and $M.Id) { Log '        Canon yeu cau rut cap USB may in truoc khi cai, bo cai bao moi cam lai' 'Yellow' }
     Log "     3. Luu vao $dir. Tool tu nhan file va cai tiep."
     Start-Process $u
     Log '     Dang cho file tai ve... (bam Enter o day neu muon bo qua)' 'Cyan'
@@ -245,7 +332,7 @@ function Install-TuTrang($M) {
     $tu = $false; try { if ($goc) { $may = ([uri]$goc).Host; $tu = ($may -match "(^|\.)(?:$($Hang[$M.Hang].Web))$") -or ($M.Hang -eq 'Canon' -and $may -match '(^|\.)canon$'); Log "     Nguon tai: $may" } } catch { }
     if ($f -like '*.zip') {
         $d = Join-Path (Split-Path -Parent $f) ([IO.Path]::GetFileNameWithoutExtension($f)); Expand-Archive -LiteralPath $f -DestinationPath $d -Force
-        $x = @(Get-ChildItem -LiteralPath $d -Recurse -File -Filter '*.exe' | Where-Object { $_.Name -match 'setup|install' })[0]
+        $e = @(Get-ChildItem -LiteralPath $d -Recurse -File -Filter '*.exe'); $x = @($e | Where-Object { $_.Name -match 'setup|install' })[0]; if (-not $x -and $e.Count -eq 1) { $x = $e[0] }
         if (-not $x) {
             $i = @(Get-ChildItem -LiteralPath $d -Recurse -File -Filter '*.inf' | Where-Object { Test-Inf $_.FullName $null })[0]; if (-not $i) { Log '     Trong goi khong co bo cai cho ban Windows nay.' 'Yellow'; return $false }
             return (@(Add-Inf $i.FullName)[-1] -eq $true)      # Windows tu kiem tra chu ky driver
@@ -275,7 +362,7 @@ function Main {
     Write-Host '=== CAI DRIVER MAY IN TU TRANG HANG - May tinh Tuan Duong ===' -ForegroundColor Cyan
     Log 'Canon, HP, Epson, Pantum, Brother, Samsung'
     if ([Environment]::OSVersion.Version.Build -lt 10240) { Log 'Chi ho tro Windows 10 va 11.' 'Red'; return }
-    $script:KhoiDong = $false; $script:Luc = Get-Date
+    $script:KhoiDong = $false; $script:ChiIn = $false; $script:Luc = Get-Date
     try { if ("$((Get-Service Spooler -ErrorAction Stop).Status)" -ne 'Running') { Start-Service Spooler -ErrorAction Stop } } catch { Log 'Dich vu in Print Spooler khong chay duoc.' 'Red'; Why 'quay lai menu Sua loi may in, chay muc 7E hoac Khoi phuc 3 file Spooler truoc.'; return }
     $wpp = Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Printers\WPP' -ErrorAction SilentlyContinue
     if ($wpp -and $wpp.WindowsProtectedPrintMode -eq 1) { Log 'Windows dang bat che do in bao ve, che do nay chan moi driver cua hang.' 'Yellow'; Why 'quay lai menu Sua loi may in, chay muc Khong cai duoc driver may in, khoi dong lai roi vao day.'; return }
@@ -304,7 +391,7 @@ function Main {
     $truoc = @(Get-Printer -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
     $ok = $false
     # Driver chung cua HP can biet may co hieu PCL khong, nen chi tu dong khi may dang cam hoac co IP
-    if ($m.Hang -in 'Samsung', 'Pantum' -or ($m.Hang -eq 'HP' -and ($m.Id -or $m.Ip -or $m.Ma -match '^(1018|1020|1022)'))) {
+    if ($m.Hang -in 'Samsung', 'Pantum' -or ($m.Hang -eq 'Epson' -and $m.Ma -match '^L\d') -or ($m.Hang -eq 'HP' -and ($m.Id -or $m.Ip -or @($HpRieng | Where-Object { $m.Ma -match $_.Ma }).Count))) {
         try { $ok = (@(Install-TuDong $m)[-1] -eq $true) } catch { Log "     Loi: $($_.Exception.Message)" 'Yellow' }
         if (-not $ok) { Log '     Khong cai tu dong duoc, chuyen sang trang hang.' 'Yellow' }
     }
@@ -315,6 +402,7 @@ function Main {
     $in = ''; if ($m.Id -or $m.Ip) { $in = @(Test-Xong $m $truoc)[-1] }
     if ($in) {
         Log "  Da co may in: $in" 'Green'
+        if ($script:ChiIn -and "$($m.Ten) $($m.Ma)" -match 'MFP|\dF[A-Z]{1,2}$') { Log '  Driver chung cua HP chi de in. Muon scan thi cai them app HP Smart hoac goi day du tren trang HP.' 'Yellow' }
         if ("$(Read-Host '  T = in trang thu, Enter = thoi')".Trim().ToUpper() -eq 'T') {
             try { $w = @(Get-CimInstance Win32_Printer -ErrorAction Stop | Where-Object { $_.Name -eq $in })[0]; [void](Invoke-CimMethod -InputObject $w -MethodName PrintTestPage -ErrorAction Stop); Log '  Da gui trang thu.' 'Green' } catch { Log "  Khong gui duoc trang thu: $($_.Exception.Message)" 'Yellow' }
             if ($m.Hang -eq 'HP' -and $m.Ip) { Why 'neu may in ra ky tu la thi may nay khong hieu PCL: chay lai, chon G va lay driver rieng tren trang HP.' }
