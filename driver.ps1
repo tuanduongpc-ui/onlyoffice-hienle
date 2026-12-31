@@ -1144,7 +1144,8 @@ function Show-Menu {
         @('tinhchinh.ps1', 'Tinh chinh Windows 10 / 11 sau khi cai', ''),
         @('tool.ps1',      'Cai phan mem (Zalo, Chrome, Zoom, WinRAR, ONLYOFFICE...)', ''),
         @('mayin.ps1',     'Sua loi may in (chia se qua mang, Canon 2900, khong cai duoc driver, 3 file Spooler)', ''),
-        @('lan.ps1',       'Sua loi chia se thu muc qua mang LAN (0x80070035, 0x800704f8, khong co quyen truy cap)', '')
+        @('lan.ps1',       'Sua loi chia se thu muc qua mang LAN (0x80070035, 0x800704f8, khong co quyen truy cap)', ''),
+        @('bitlocker.ps1', 'Tat BitLocker / ma hoa tat ca o dia (ke ca khi dang ma hoa do)', '')
     )
     $tin = ''
     while ($true) {
@@ -1158,7 +1159,7 @@ function Show-Menu {
         if ($tin) { Write-Host "  $tin" -ForegroundColor Green }
         $a = "$(Read-Host '  Go so roi Enter')".Trim()
         if ($a -eq '0') { return }
-        if ($a -notmatch '^[1-8]$') { $tin = ''; continue }
+        if ($a -notmatch '^[1-9]$') { $tin = ''; continue }
         $m = $Muc[[int]$a - 1]
         try { Open-Window $m[0] $m[1] $m[2]; $tin = "Da mo muc $a trong cua so rieng. Co the chon tiep muc khac." }
         catch { $tin = "Khong mo duoc cua so moi: $($_.Exception.Message)" }

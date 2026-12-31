@@ -46,6 +46,7 @@ Lệnh này mở **menu chính**. Gõ số rồi Enter, mỗi mục chạy trong
 | 6 | Cài phần mềm, gồm ONLYOFFICE | `irm https://tuanduongpc.com/i/tool \| iex` |
 | 7 | Sửa lỗi máy in, tải và khôi phục 3 file Spooler | `irm https://tuanduongpc.com/i/mayin \| iex` |
 | 8 | Sửa lỗi chia sẻ thư mục qua mạng LAN | `irm https://tuanduongpc.com/i/lan \| iex` |
+| 9 | Tắt BitLocker / mã hóa ổ đĩa | `irm https://tuanduongpc.com/i/bitlocker \| iex` |
 
 Mục 3: quét thiết bị thiếu driver, tải song song từ Microsoft Update Catalog (tra theo Hardware ID, kiểm tra mã băm), Windows Update chỉ chạy khi vẫn còn thiếu. Phần còn thiếu có liên kết hãng trong báo cáo trên Desktop. Cuối cùng cài driver và phần mềm audio (Dell, Lenovo, ASUS lấy bản của hãng).
 
@@ -118,6 +119,14 @@ irm https://tuanduongpc.com/i/lan | iex
 | 0x80070035 The network path was not found | Cả 2 máy |
 
 Cách an toàn nhất: trên máy chia sẻ chọn **Tạo tài khoản chia sẻ có mật khẩu**, trên máy truy cập chọn **Nhớ tài khoản để vào máy chia sẻ**. Mục màu đỏ có giảm bảo mật, chỉ dùng trong mạng nhà / cửa hàng và bị bỏ qua trên máy thuộc domain công ty. Giá trị cũ được lưu lại, bấm **Hoàn tác** để trả về.
+
+## Tắt BitLocker / mã hóa ổ đĩa
+
+```powershell
+irm https://tuanduongpc.com/i/bitlocker | iex
+```
+
+Tắt mọi ổ hoặc chỉ ổ được chọn. Ổ đang mã hóa dở thì thử tắt thẳng trước; nếu Windows dừng giữa chừng thì tự cho mã hóa tiếp đến 100% rồi tắt. Việc này chạy ngầm bằng tác vụ `TuanDuong - Tat BitLocker`, đóng cửa sổ hay khởi động lại vẫn làm tiếp, xong thì tự xóa. Công cụ cũng chặn Windows tự bật mã hóa lại (bỏ chặn bằng lựa chọn **B**), hiện khóa khôi phục trước khi chạy, và không tắt trên máy do công ty / trường học quản lý.
 
 ## Tải phần mềm thông dụng (Zalo, Chrome, Zoom, TreeSize Free, WinRAR, Cốc Cốc, UltraViewer, EVKey, Update Time, CPU-Z, HWMonitor, .NET 3.5, Office Home & Business 2024, ONLYOFFICE)
 
