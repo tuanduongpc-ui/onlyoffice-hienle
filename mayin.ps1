@@ -539,12 +539,12 @@ function Show-Picker($List, [bool]$HasUndo) {
         $bar = New-Object Windows.Forms.FlowLayoutPanel; $bar.Dock = 'Bottom'; $bar.Height = 56; $bar.FlowDirection = 'RightToLeft'; $bar.Padding = New-Object Windows.Forms.Padding(6)
         $mk = { param($text, $width, $kq) $b = New-Object Windows.Forms.Button; $b.Text = $text; $b.Width = $width; $b.Height = 36; $b.DialogResult = $kq; $b }
         $ok = & $mk 'Sua loi da tich' 150 'OK'; $no = & $mk 'Thoat' 90 'Cancel'
-        $kp = & $mk 'Khoi phuc 3 file Spooler' 200 'Yes'; $ta = & $mk 'Tai 3 file Spooler ve Desktop' 230 'No'; $un = & $mk 'Hoan tac' 110 'Retry'; $un.Enabled = $HasUndo
-        $bar.Controls.AddRange([Windows.Forms.Control[]]@($ok, $no, $kp, $ta, $un))
+        $kp = & $mk 'Khoi phuc 3 file Spooler' 200 'Yes'; $ta = & $mk 'Tai 3 file Spooler ve Desktop' 230 'No'; $un = & $mk 'Hoan tac' 110 'Retry'; $un.Enabled = $HasUndo; $dr = & $mk 'Cai driver may in' 170 'Ignore'
+        $bar.Controls.AddRange([Windows.Forms.Control[]]@($ok, $no, $kp, $ta, $un, $dr))
         $f.Controls.Add($tb); $f.Controls.Add($top); $f.Controls.Add($xoa); $f.Controls.Add($bar); $f.CancelButton = $no
         $ans = "$($f.ShowDialog())"
         $sel = @($box | Where-Object { $_.Checked } | ForEach-Object { $_.Tag }); $x = [bool]$xoa.Checked; $f.Dispose()
-        $do = switch ($ans) { 'OK' { 'sua' } 'Yes' { 'khoiphuc' } 'No' { 'tai' } 'Retry' { 'undo' } default { '' } }
+        $do = switch ($ans) { 'OK' { 'sua' } 'Yes' { 'khoiphuc' } 'No' { 'tai' } 'Ignore' { 'driver' } 'Retry' { 'undo' } default { '' } }
         return [pscustomobject]@{ Do = $do; Items = $sel; Xoa = $x }
     } catch { Log "Khong mo duoc bang chon: $($_.Exception.Message)" 'Yellow'; return $null }
 }
@@ -572,12 +572,14 @@ function Main {
     if (-not $r) {
         $c = ''; for ($i = 0; $i -lt $list.Count; $i++) { if ($list[$i].Cot -ne $c) { $c = $list[$i].Cot; Log "  $($TenCot[$c])" 'Cyan' }; Write-Host ('  {0,2} = {1}' -f ($i + 1), (Get-Nhan $list[$i])) }
         Log '  X  = Xoa lenh in ket      T = Tai 3 file Spooler ve Desktop      K = Khoi phuc 3 file Spooler      H = Hoan tac' 'Cyan'
-        $s = "$(Read-Host 'Go so ma loi, cach nhau dau phay, hoac X / T / K / H. Enter = thoat')".Trim().ToUpper()
+        Log '  D  = Cai driver may in tu trang hang (Canon, HP, Epson, Pantum, Brother, Samsung)' 'Cyan'
+        $s = "$(Read-Host 'Go so ma loi, cach nhau dau phay, hoac X / T / K / H / D. Enter = thoat')".Trim().ToUpper()
         $n = @([regex]::Matches($s, '\d+') | ForEach-Object { [int]$_.Value }); $pick = @(for ($i = 0; $i -lt $list.Count; $i++) { if ($n -contains ($i + 1)) { $list[$i] } })
-        $do = ''; if ($s -match 'H') { $do = 'undo' } elseif ($s -match 'T') { $do = 'tai' } elseif ($s -match 'K') { $do = 'khoiphuc' } elseif ($pick.Count -or $s -match 'X') { $do = 'sua' }
+        $do = ''; if ($s -match 'D') { $do = 'driver' } elseif ($s -match 'H') { $do = 'undo' } elseif ($s -match 'T') { $do = 'tai' } elseif ($s -match 'K') { $do = 'khoiphuc' } elseif ($pick.Count -or $s -match 'X') { $do = 'sua' }
         $r = [pscustomobject]@{ Do = $do; Items = $pick; Xoa = ($s -match 'X') }
     }
     Write-Host ''
+    if ($r.Do -eq 'driver') { $script:Sang = 'inan'; return }
     if ($r.Do -eq 'undo') { Undo-All; return }
     if ($r.Do -eq 'tai') { Save-Spooler; return }
     if ($r.Do -eq 'khoiphuc') { Restore-Spooler; return }
@@ -619,6 +621,11 @@ function Wait-End {
 }
 
 try { Main } catch { Log "LOI: $($_.Exception.Message) (dong $($_.InvocationInfo.ScriptLineNumber))" 'Red'; Why 'loi ngoai du kien. Chup man hinh nay de kiem tra.' }
-$again = Wait-End
+$again = ''
+if ($script:Sang) {
+    try { $again = "$(Invoke-RestMethod "$RawUrl/$script:Sang.ps1" -TimeoutSec 60 -ErrorAction Stop)" } catch { Log 'Khong tai duoc cong cu cai driver may in.' 'Yellow'; Why 'kiem tra mang roi thu lai.' }
+    $script:Sang = ''
+}
+if (-not $again) { $again = Wait-End }
 if ($again) { Clear-Host; $again | Invoke-Expression } elseif ($Host.Name -eq 'ConsoleHost') { exit }
 }

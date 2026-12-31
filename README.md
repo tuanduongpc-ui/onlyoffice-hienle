@@ -44,7 +44,7 @@ Lệnh này mở **menu chính**. Gõ số rồi Enter, mỗi mục chạy trong
 | 4 | Chỉ Wi-Fi và Bluetooth | `irm https://tuanduongpc.com/i/wifi \| iex` |
 | 5 | Tinh chỉnh Windows 10/11 | `irm https://tuanduongpc.com/i/tinhchinh \| iex` |
 | 6 | Cài phần mềm, gồm ONLYOFFICE | `irm https://tuanduongpc.com/i/tool \| iex` |
-| 7 | Sửa lỗi máy in, tải và khôi phục 3 file Spooler | `irm https://tuanduongpc.com/i/mayin \| iex` |
+| 7 | Sửa lỗi máy in, cài driver máy in, tải và khôi phục 3 file Spooler | `irm https://tuanduongpc.com/i/mayin \| iex` |
 | 8 | Sửa lỗi chia sẻ thư mục qua mạng LAN | `irm https://tuanduongpc.com/i/lan \| iex` |
 | 9 | Tắt BitLocker / mã hóa ổ đĩa | `irm https://tuanduongpc.com/i/bitlocker \| iex` |
 
@@ -102,6 +102,23 @@ Tích mã lỗi đang gặp (0x0000011b, 0x00000709, 0x00000bcb…) theo cột M
 Nhóm **Máy in cắm thẳng vào máy này**: Canon 2900 báo Communication Error, không cài được driver máy in, lỗi 0x709 khi đặt máy in mặc định, nhận lệnh nhưng không in.
 
 Ba file `spoolsv.exe`, `localspl.dll`, `win32spl.dll` tải từ máy chủ symbol của Microsoft (`msdl.microsoft.com`), chọn đúng bản theo số build của máy, đối chiếu SHA-256 và chữ ký Microsoft. Bảng tra phiên bản lấy từ dự án [Winbindex](https://github.com/m417z/winbindex).
+
+## Cài driver máy in từ trang hãng
+
+```powershell
+irm https://tuanduongpc.com/i/inan | iex
+```
+
+Hoặc bấm **Cài driver máy in** trong menu 7. Tự nhận máy in USB đang cắm; máy in mạng thì nhập địa chỉ IP.
+
+| Hãng | Cách cài |
+|---|---|
+| HP | Tự tải driver dùng chung (máy hiểu PCL) hoặc gói riêng cho LaserJet 1018/1020/1022 từ `ftp.hp.com`. Máy khác: mở trang HP |
+| Samsung | Tự tải Samsung Universal Print Driver từ `ftp.hp.com` |
+| Pantum | Tự tìm đúng mã máy trên trang Pantum rồi tải |
+| Canon, Epson, Brother | Mở đúng trang hãng, bạn bấm tải và đồng ý điều khoản; công cụ tự nhận file và cài tiếp |
+
+Bộ cài phải có chữ ký số của hãng. File không ký chỉ được cài khi tải đúng từ máy chủ hãng và bạn đồng ý.
 
 ## Sửa lỗi chia sẻ mạng LAN
 

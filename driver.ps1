@@ -1143,7 +1143,7 @@ function Show-Menu {
         @('wifi.ps1',      'Chi cap nhat Wi-Fi va Bluetooth', ''),
         @('tinhchinh.ps1', 'Tinh chinh Windows 10 / 11 sau khi cai', ''),
         @('tool.ps1',      'Cai phan mem (Zalo, Chrome, Zoom, WinRAR, ONLYOFFICE...)', ''),
-        @('mayin.ps1',     'Sua loi may in (chia se qua mang, Canon 2900, khong cai duoc driver, 3 file Spooler)', ''),
+        @('mayin.ps1',     'Sua loi may in, cai driver may in (Canon, HP, Epson, Pantum, Brother, Samsung)', ''),
         @('lan.ps1',       'Sua loi chia se thu muc qua mang LAN (0x80070035, 0x800704f8, khong co quyen truy cap)', ''),
         @('bitlocker.ps1', 'Tat BitLocker / ma hoa tat ca o dia (ke ca khi dang ma hoa do)', '')
     )
