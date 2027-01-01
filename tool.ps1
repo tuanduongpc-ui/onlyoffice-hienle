@@ -54,6 +54,9 @@ $Apps = @(
         Url = 'https://download.cpuid.com/cpu-z/cpu-z_{0}-en.zip'; Ver = '3.02.1'; Sha = 'EED42DAB7B8BD8A9B27AB7AEDF4AB14D313BD6C9BBEED370B2EB0555B34FAF18'; Note = 'xem CPU, RAM, mainboard' }
     [pscustomobject]@{ Name = 'HWMonitor'; Chay = 'HWMonitor_x{0}.exe'; Ky = 'CPUID|Microsoft Windows Hardware Compatibility Publisher'; Tim = 'hwmonitor_(\d+(?:\.\d+)+)\.zip\s*:\s*([0-9A-Fa-f]{64})'; Page = 'https://www.cpuid.com/softwares/hwmonitor.html'
         Url = 'https://download.cpuid.com/hwmonitor/hwmonitor_{0}.zip'; Ver = '1.69'; Sha = '496EF0AC85ACBBB659B683B20603A8962AE6CB016F90DBE6ADBEC11A8EC41982'; Note = 'xem nhiet do, dien ap, quat' }
+    # Trang: lay so ban moi nhat trong link tai cua trang hang. Hoi: canh bao truoc khi chay, vi chuong trinh sua thang o cung
+    [pscustomobject]@{ Name = 'DiskGenius Free'; Chay = 'DiskGenius.exe'; Ky = 'Yizhishu|Eassos'; Trang = 'DGEng(\d{6,})_x64\.zip'; Page = 'https://www.diskgenius.com/download.php'
+        Url = 'https://www.diskgenius.com/dyna_download/?software=DGEng{0}_x{1}.zip'; Ver = '6301909'; Hoi = $true; Note = 'chia, tang giam phan vung, sao chep o cung' }
     # Thanh phan Windows, cai bang DISM (Windows 11 tu 26H1 dung bo cai rieng cua Microsoft, xem Install-Net35)
     [pscustomobject]@{ Name = '.NET Framework 3.5'; Net35 = $true; Ky = 'O=Microsoft Corporation'; Page = 'https://learn.microsoft.com/dotnet/framework/install/dotnet-35-windows-11'; Note = 'gom ca 2.0 va 3.0, cho phan mem cu' }
     # Odt: ma san pham trong bo cai Office cua Microsoft (Office Deployment Tool), xem Install-Office. Chi cai, khong kich hoat thay
@@ -474,36 +477,52 @@ function Save-Office($App) {
 function Get-Portable($App, [string]$Dir) {
     # Tai ban portable, kiem tra roi giai nen vao $Dir. Tra ve file chay, rong neu khong duoc
     if ($EvExe -eq 'EVKeyArm64.exe') { Why 'may nay dung chip ARM, can ban ARM64 rieng tren trang cua hang.'; return '' }
-    $ver = $App.Ver; $sha = $App.Sha; $script:Doc = $false
-    try {
+    $ver = $App.Ver; $sha = $App.Sha; $script:Doc = $false; $doi = ''; if ($Is64) { $doi = '64' } else { $doi = '86' }
+    if ($App.Trang) { try {
+        $t = "$((Invoke-WebRequest $App.Page -UseBasicParsing -UserAgent $Agent -TimeoutSec 20 -ErrorAction Stop).Content)"
+        $m = @([regex]::Matches($t, $App.Trang) | Sort-Object { [long]$_.Groups[1].Value } -Descending)[0]
+        if ($m) { $ver = $m.Groups[1].Value; Log "     Ban moi nhat: $($ver -replace '^(\d)(\d)(\d)(\d{4})$', '$1.$2.$3.$4')" }
+    } catch { Log '     Khong hoi duoc ban moi nhat, dung ban da ghi san trong tool.' } }
+    else { try {
         $t = Invoke-WebRequest 'https://download.cpuid.com/checksum.txt' -UseBasicParsing -UserAgent $Agent -TimeoutSec 20 -ErrorAction Stop
         $t = $t.Content; if ($t -is [byte[]]) { $t = [Text.Encoding]::ASCII.GetString($t) }
         $m = @([regex]::Matches("$t", $App.Tim) | Sort-Object { [version]$_.Groups[1].Value } -Descending)[0]
         if ($m) { $ver = $m.Groups[1].Value; $sha = $m.Groups[2].Value; Log "     Ban moi nhat: $ver" }
-    } catch { Log '     Khong hoi duoc ban moi nhat, dung ban da ghi san trong tool.' }
+    } catch { Log '     Khong hoi duoc ban moi nhat, dung ban da ghi san trong tool.' } }
     [void](New-Item -ItemType Directory -Path $Work -Force); $zip = Join-Path $Work "$($App.Name).zip"; $tmp = Join-Path $Work "$($App.Name)_zip"
-    try { Save-File ($App.Url -f $ver) $zip } catch { Write-Host ''; $m = $_.Exception.Message; if ($_.Exception.InnerException) { $m = $_.Exception.InnerException.Message }; Log "     Tai loi: $m" 'Yellow'; return '' }
-    if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $sha) { Log '     File tai ve khong khop ma SHA-256 cua hang, khong dung.' 'Red'; Why 'file tai bi loi, hoac file tren trang da bi thay. Dung tai tay, thu lai sau.'; $script:Doc = $true; return '' }
+    try { Save-File ($App.Url -f $ver, $doi) $zip } catch { Write-Host ''; $m = $_.Exception.Message; if ($_.Exception.InnerException) { $m = $_.Exception.InnerException.Message }; Log "     Tai loi: $m" 'Yellow'; return '' }
+    if ($sha -and (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $sha) { Log '     File tai ve khong khop ma SHA-256 cua hang, khong dung.' 'Red'; Why 'file tai bi loi, hoac file tren trang da bi thay. Dung tai tay, thu lai sau.'; $script:Doc = $true; return '' }
+    $b = New-Object byte[] 2; $h = [IO.File]::OpenRead($zip); try { [void]$h.Read($b, 0, 2) } finally { $h.Close() }
+    if ($b[0] -ne 0x50 -or $b[1] -ne 0x4B) { Log '     File tai ve khong phai goi zip.' 'Yellow'; Why 'trang cua hang tra ve mot trang web thay vi goi tai, co the hang vua doi link.'; return '' }
     Expand-Archive -LiteralPath $zip -DestinationPath $tmp -Force
+    $la = 0
     # Thang 4/2026 trang cpuid.com tung bi hack: file chay van that nhung kem mot DLL doc. Vi vay moi file chuong trinh deu phai co chu ky cua hang
     foreach ($f in @(Get-ChildItem -LiteralPath $tmp -Recurse -File -Force)) {
         $b = New-Object byte[] 2; $h = [IO.File]::OpenRead($f.FullName); try { [void]$h.Read($b, 0, 2) } finally { $h.Close() }
         if ($f.Extension -notin '.exe', '.dll', '.sys' -and -not ($b[0] -eq 0x4D -and $b[1] -eq 0x5A)) { continue }
         $k = Get-AuthenticodeSignature -LiteralPath $f.FullName
+        # Hang khong cho ma SHA-256: file chinh phai do hang ky, file bi sua sau khi ky thi chan, thu vien di kem khong ky thi chi dem
+        if ($App.Trang -and $f.Name -ne $App.Chay -and "$($k.Status)" -in 'Valid', 'NotSigned') { if ("$($k.Status)" -eq 'NotSigned') { $la++ }; continue }
         if ("$($k.Status)" -ne 'Valid' -or "$($k.SignerCertificate.Subject)" -notmatch $App.Ky) { Log "     $($f.Name) khong co chu ky cua hang, khong chay." 'Red'; Why 'goi tai ve co the da bi cai them ma doc. Dung tai tay, thu lai sau vai ngay.'; $script:Doc = $true; return '' }
     }
-    Log "     Ma SHA-256 va chu ky so hop le."
+    if ($App.Trang) { Log "     $($App.Chay) co chu ky so hop le cua hang."; if ($la) { Log "     $la thu vien di kem hang khong ky so (binh thuong), goi tai thang tu trang cua hang." } } else { Log "     Ma SHA-256 va chu ky so hop le." }
     $bit = '32'; if ($Is64) { $bit = '64' }
     $ds = @(Get-ChildItem -LiteralPath $tmp -Recurse -File -Filter '*.exe')
     $exe = @(@($ds | Where-Object { $_.Name -eq ($App.Chay -f $bit) }) + @($ds | Where-Object { $_.Name -match "$bit\.exe`$" }) + $(if ($ds.Count -eq 1) { $ds }) | Where-Object { $_ })[0]
     if (-not $exe) { Log "     Khong thay $($App.Chay -f $bit) trong goi." 'Yellow'; Why 'hang da doi ten file ben trong goi.'; return '' }
     [void](New-Item -ItemType Directory -Path $Dir -Force)
     foreach ($f in @(Get-ChildItem -LiteralPath $exe.DirectoryName)) { Copy-Item -LiteralPath $f.FullName -Destination $Dir -Recurse -Force }
-    $script:BanChay = $ver
+    $script:BanChay = $ver -replace '^(\d)(\d)(\d)(\d{4})$', '$1.$2.$3.$4'
     return (Join-Path $Dir $exe.Name)
 }
 
 function Start-Portable($App) {
+    if ($App.Hoi) {
+        Log '     CHU Y: chuong trinh nay sua thang o cung, lam sai la mat du lieu.' 'Yellow'
+        Log '     - Sao luu du lieu quan trong truoc. Laptop thi cam sac, khong tat may giua chung.'
+        Log '     - O dang ma hoa BitLocker thi tat BitLocker xong (muc 9 menu chinh) roi moi chia o.'
+        if ("$(Read-Host '     Go C roi Enter de chay, Enter de bo qua')".Trim() -ne 'C') { return 'Khong chay, ban da bo qua' }
+    }
     # Thu muc con sot lai tu lan truoc (may tat ngang), khong co gi dang chay ben trong thi xoa duoc
     $run = @(Get-Process -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Path)" } | Where-Object { $_ })
     foreach ($d in @(Get-ChildItem -LiteralPath $env:TEMP -Directory -Filter 'td_chay_*' -ErrorAction SilentlyContinue)) {
@@ -520,7 +539,7 @@ function Start-Portable($App) {
     $ro = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce'
     try { if (-not (Test-Path $ro)) { [void](New-Item $ro -Force) }; Set-ItemProperty $ro -Name $id -Value "cmd.exe /c rd /s /q `"$dir`"" -ErrorAction Stop } catch { }
     $q = $dir.Replace("'", "''")
-    $cmd = "Wait-Process -Id $($p.Id) -ErrorAction SilentlyContinue; for (`$i = 0; `$i -lt 60 -and (Test-Path -LiteralPath '$q'); `$i++) { Start-Sleep -Seconds 2; Remove-Item -LiteralPath '$q' -Recurse -Force -ErrorAction SilentlyContinue }; Remove-Item (Join-Path `$env:SystemRoot 'Temp\cpuz*') -Recurse -Force -ErrorAction SilentlyContinue; " +
+    $cmd = "Wait-Process -Id $($p.Id) -ErrorAction SilentlyContinue; while (@(Get-Process -ErrorAction SilentlyContinue | Where-Object { `$_.Path -and `$_.Path.StartsWith('$q', 'OrdinalIgnoreCase') }).Count) { Start-Sleep -Seconds 2 }; for (`$i = 0; `$i -lt 60 -and (Test-Path -LiteralPath '$q'); `$i++) { Start-Sleep -Seconds 2; Remove-Item -LiteralPath '$q' -Recurse -Force -ErrorAction SilentlyContinue }; Remove-Item (Join-Path `$env:SystemRoot 'Temp\cpuz*') -Recurse -Force -ErrorAction SilentlyContinue; " +
         "if (-not (Test-Path -LiteralPath '$q')) { Remove-ItemProperty '$ro' -Name '$id' -ErrorAction SilentlyContinue }"
     Start-Process "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -WindowStyle Hidden -WorkingDirectory "$env:SystemRoot" -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "`"$cmd`""
     return "Da mo $($App.Name) $($script:BanChay), tat chuong trinh thi tu xoa"
