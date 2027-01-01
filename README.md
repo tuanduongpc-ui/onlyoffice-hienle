@@ -146,7 +146,7 @@ irm https://tuanduongpc.com/i/bitlocker | iex
 
 Tắt mọi ổ hoặc chỉ ổ được chọn. Ổ đang mã hóa dở thì thử tắt thẳng trước; nếu Windows dừng giữa chừng thì tự cho mã hóa tiếp đến 100% rồi tắt. Việc này chạy ngầm bằng tác vụ `TuanDuong - Tat BitLocker`, đóng cửa sổ hay khởi động lại vẫn làm tiếp, xong thì tự xóa. Công cụ cũng chặn Windows tự bật mã hóa lại (bỏ chặn bằng lựa chọn **B**), hiện khóa khôi phục trước khi chạy, và không tắt trên máy do công ty / trường học quản lý.
 
-## Tải phần mềm thông dụng (Zalo, Chrome, Zoom, TreeSize Free, WinRAR, Cốc Cốc, UltraViewer, EVKey, Update Time, CPU-Z, HWMonitor, DiskGenius Free, .NET 3.5, Office Home & Business 2024, ONLYOFFICE)
+## Tải phần mềm thông dụng (Zalo, Chrome, Zoom, TreeSize Free, WinRAR, Cốc Cốc, UltraViewer, EVKey, Update Time, CPU-Z, HWMonitor, DiskGenius Free, Hard Disk Sentinel, BatteryInfoView, .NET 3.5, Office Home & Business 2024, ONLYOFFICE)
 
 ```powershell
 irm https://tuanduongpc.com/i/tool | iex
@@ -161,6 +161,8 @@ EVKey được đặt trong `C:\Program Files\EvKey`, có biểu tượng ngoài
 CPU-Z và HWMonitor là bản portable: tải về chạy ngay, không cài, tắt chương trình thì tự xóa. Công cụ chỉ chạy khi gói khớp mã SHA-256 của hãng và mọi file chương trình bên trong đều có chữ ký hợp lệ của CPUID hoặc Microsoft.
 
 DiskGenius Free (chia, tăng giảm phân vùng) cũng chạy ngay rồi tự xóa, lấy bản mới nhất từ diskgenius.com. Hãng không công bố mã SHA-256 nên công cụ đòi `DiskGenius.exe` phải có chữ ký của hãng và chặn mọi file bị sửa sau khi ký. Trước khi chạy có hỏi lại, vì chương trình sửa thẳng ổ cứng.
+
+Hard Disk Sentinel (sức khỏe ổ cứng, bản dùng thử của hãng) và BatteryInfoView (độ chai pin laptop) cũng chạy ngay rồi tự xóa. HDSentinel phải có chữ ký của hãng; BatteryInfoView không có chữ ký số nên công cụ đối chiếu mã SHA-256 với kho winget của Microsoft.
 
 Office Home & Business 2024 tải và cài bằng Office Deployment Tool của Microsoft (mã `HomeBusiness2024Retail`), chọn được tiếng Việt hoặc tiếng Anh. Công cụ không kích hoạt thay: cần key bản quyền, nhập ở [setup.office.com](https://setup.office.com). Nếu máy đang có Office khác, công cụ hỏi trước khi gỡ. Chọn **Chỉ tải về Desktop** để lấy trọn bộ chép vào USB.
 

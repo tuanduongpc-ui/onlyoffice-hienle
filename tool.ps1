@@ -57,6 +57,12 @@ $Apps = @(
     # Trang: lay so ban moi nhat trong link tai cua trang hang. Hoi: canh bao truoc khi chay, vi chuong trinh sua thang o cung
     [pscustomobject]@{ Name = 'DiskGenius Free'; Chay = 'DiskGenius.exe'; Ky = 'Yizhishu|Eassos'; Trang = 'DGEng(\d{6,})_x64\.zip'; Page = 'https://www.diskgenius.com/download.php'
         Url = 'https://www.diskgenius.com/dyna_download/?software=DGEng{0}_x{1}.zip'; Ver = '6301909'; Hoi = $true; Note = 'chia, tang giam phan vung, sao chep o cung' }
+    [pscustomobject]@{ Name = 'Hard Disk Sentinel'; Chay = 'HDSentinel.exe'; Ky = 'Janos Mathe|H\.D\.S\.'; Trang = 'Portable\s+v(\d+(?:\.\d+)+)'; Page = 'https://www.hdsentinel.com/download.php'
+        Url = 'https://www.hdsentinel.com/hdsentinel_pro_portable.zip'; Ver = '6.40'; Note = 'xem suc khoe o cung, SSD; ban dung thu'; Nhac = 'Xem xong thi thoat han bang File > Exit. Bam X co the chi an xuong goc man hinh, khi do chua tu xoa.' }
+    # Goi: ten file zip. Hang khong ky so, nen doi chieu ma SHA-256 trong kho winget cua Microsoft; Sha la ban du phong (32-bit, 64-bit)
+    [pscustomobject]@{ Name = 'BatteryInfoView'; Chay = 'BatteryInfoView.exe'; Goi = 'manifests/n/NirSoft/BatteryInfoView'; Id = 'NirSoft.BatteryInfoView'; Page = 'https://www.nirsoft.net/utils/battery_information_view.html'
+        Url = $(if ($Is64) { 'https://www.nirsoft.net/utils/batteryinfoview-x64.zip' } else { 'https://www.nirsoft.net/utils/batteryinfoview.zip' }); Ver = '1.27'
+        Sha = $(if ($Is64) { 'A01A2DFAE2B136ADE4EFE88B36993256B6121DB0F797A827C2B8EEA16105246F' } else { 'BE98EE432621656CE6041C962964C3E27E998CABD25B535F1102523110538AF7' }); Note = 'xem do chai pin, so lan sac laptop' }
     # Thanh phan Windows, cai bang DISM (Windows 11 tu 26H1 dung bo cai rieng cua Microsoft, xem Install-Net35)
     [pscustomobject]@{ Name = '.NET Framework 3.5'; Net35 = $true; Ky = 'O=Microsoft Corporation'; Page = 'https://learn.microsoft.com/dotnet/framework/install/dotnet-35-windows-11'; Note = 'gom ca 2.0 va 3.0, cho phan mem cu' }
     # Odt: ma san pham trong bo cai Office cua Microsoft (Office Deployment Tool), xem Install-Office. Chi cai, khong kich hoat thay
@@ -480,9 +486,15 @@ function Get-Portable($App, [string]$Dir) {
     $ver = $App.Ver; $sha = $App.Sha; $script:Doc = $false; $doi = ''; if ($Is64) { $doi = '64' } else { $doi = '86' }
     if ($App.Trang) { try {
         $t = "$((Invoke-WebRequest $App.Page -UseBasicParsing -UserAgent $Agent -TimeoutSec 20 -ErrorAction Stop).Content)"
-        $m = @([regex]::Matches($t, $App.Trang) | Sort-Object { [long]$_.Groups[1].Value } -Descending)[0]
+        $m = @([regex]::Matches($t, $App.Trang) | Sort-Object { $k = $_.Groups[1].Value; if ($k -match '\.') { [version]$k } else { [long]$k } } -Descending)[0]
         if ($m) { $ver = $m.Groups[1].Value; Log "     Ban moi nhat: $($ver -replace '^(\d)(\d)(\d)(\d{4})$', '$1.$2.$3.$4')" }
     } catch { Log '     Khong hoi duoc ban moi nhat, dung ban da ghi san trong tool.' } }
+    elseif ($App.Goi) { try {
+        $v = @(Invoke-RestMethod "https://api.github.com/repos/microsoft/winget-pkgs/contents/$($App.Goi)" -TimeoutSec 20 -ErrorAction Stop | ForEach-Object { $_ } | Where-Object { "$($_.name)" -match '^\d+(\.\d+)+$' } | Sort-Object { [version]$_.name } -Descending)[0].name
+        $t = (Invoke-WebRequest "https://raw.githubusercontent.com/microsoft/winget-pkgs/master/$($App.Goi)/$v/$($App.Id).installer.yaml" -UseBasicParsing -TimeoutSec 20 -ErrorAction Stop).Content; if ($t -is [byte[]]) { $t = [Text.Encoding]::UTF8.GetString($t) }
+        $m = [regex]::Match($t, 'InstallerUrl:\s*' + [regex]::Escape($App.Url) + '\s+InstallerSha256:\s*([0-9A-Fa-f]{64})')
+        if ($v -and $m.Success) { $ver = $v; $sha = $m.Groups[1].Value; Log "     Ban moi nhat: $ver" }
+    } catch { Log '     Khong hoi duoc ban moi nhat, dung ma da ghi san trong tool.' } }
     else { try {
         $t = Invoke-WebRequest 'https://download.cpuid.com/checksum.txt' -UseBasicParsing -UserAgent $Agent -TimeoutSec 20 -ErrorAction Stop
         $t = $t.Content; if ($t -is [byte[]]) { $t = [Text.Encoding]::ASCII.GetString($t) }
@@ -491,6 +503,7 @@ function Get-Portable($App, [string]$Dir) {
     } catch { Log '     Khong hoi duoc ban moi nhat, dung ban da ghi san trong tool.' } }
     [void](New-Item -ItemType Directory -Path $Work -Force); $zip = Join-Path $Work "$($App.Name).zip"; $tmp = Join-Path $Work "$($App.Name)_zip"
     try { Save-File ($App.Url -f $ver, $doi) $zip } catch { Write-Host ''; $m = $_.Exception.Message; if ($_.Exception.InnerException) { $m = $_.Exception.InnerException.Message }; Log "     Tai loi: $m" 'Yellow'; return '' }
+    if ($App.Goi -and (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $sha) { Log '     File tai ve khong khop ma SHA-256 trong kho cua Microsoft, khong dung.' 'Yellow'; Why 'thuong do hang vua ra ban moi ma kho chua cap nhat. Thu lai sau vai ngay.'; return '' }
     if ($sha -and (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $sha) { Log '     File tai ve khong khop ma SHA-256 cua hang, khong dung.' 'Red'; Why 'file tai bi loi, hoac file tren trang da bi thay. Dung tai tay, thu lai sau.'; $script:Doc = $true; return '' }
     $b = New-Object byte[] 2; $h = [IO.File]::OpenRead($zip); try { [void]$h.Read($b, 0, 2) } finally { $h.Close() }
     if ($b[0] -ne 0x50 -or $b[1] -ne 0x4B) { Log '     File tai ve khong phai goi zip.' 'Yellow'; Why 'trang cua hang tra ve mot trang web thay vi goi tai, co the hang vua doi link.'; return '' }
@@ -501,11 +514,12 @@ function Get-Portable($App, [string]$Dir) {
         $b = New-Object byte[] 2; $h = [IO.File]::OpenRead($f.FullName); try { [void]$h.Read($b, 0, 2) } finally { $h.Close() }
         if ($f.Extension -notin '.exe', '.dll', '.sys' -and -not ($b[0] -eq 0x4D -and $b[1] -eq 0x5A)) { continue }
         $k = Get-AuthenticodeSignature -LiteralPath $f.FullName
+        if ($App.Goi -and "$($k.Status)" -in 'Valid', 'NotSigned') { continue }      # ma SHA-256 cua ca goi da khop
         # Hang khong cho ma SHA-256: file chinh phai do hang ky, file bi sua sau khi ky thi chan, thu vien di kem khong ky thi chi dem
         if ($App.Trang -and $f.Name -ne $App.Chay -and "$($k.Status)" -in 'Valid', 'NotSigned') { if ("$($k.Status)" -eq 'NotSigned') { $la++ }; continue }
         if ("$($k.Status)" -ne 'Valid' -or "$($k.SignerCertificate.Subject)" -notmatch $App.Ky) { Log "     $($f.Name) khong co chu ky cua hang, khong chay." 'Red'; Why 'goi tai ve co the da bi cai them ma doc. Dung tai tay, thu lai sau vai ngay.'; $script:Doc = $true; return '' }
     }
-    if ($App.Trang) { Log "     $($App.Chay) co chu ky so hop le cua hang."; if ($la) { Log "     $la thu vien di kem hang khong ky so (binh thuong), goi tai thang tu trang cua hang." } } else { Log "     Ma SHA-256 va chu ky so hop le." }
+    if ($App.Trang) { Log "     $($App.Chay) co chu ky so hop le cua hang."; if ($la) { Log "     $la thu vien di kem hang khong ky so (binh thuong), goi tai thang tu trang cua hang." } } elseif ($App.Goi) { Log '     Ma SHA-256 khop voi kho cua Microsoft.' } else { Log "     Ma SHA-256 va chu ky so hop le." }
     $bit = '32'; if ($Is64) { $bit = '64' }
     $ds = @(Get-ChildItem -LiteralPath $tmp -Recurse -File -Filter '*.exe')
     $exe = @(@($ds | Where-Object { $_.Name -eq ($App.Chay -f $bit) }) + @($ds | Where-Object { $_.Name -match "$bit\.exe`$" }) + $(if ($ds.Count -eq 1) { $ds }) | Where-Object { $_ })[0]
@@ -535,6 +549,7 @@ function Start-Portable($App) {
         Start-Process $App.Page; Why 'da mo trang chinh hang de ban tai tay.'; return 'Chua chay, da mo trang tai'
     }
     $p = Start-Process $exe -WorkingDirectory $dir -PassThru
+    if ($App.Nhac) { Log "     $($App.Nhac)" 'Yellow' }
     # Mot cua so an doi chuong trinh tat roi xoa. RunOnce xoa giup neu may tat ngang luc chuong trinh con mo
     $ro = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce'
     try { if (-not (Test-Path $ro)) { [void](New-Item $ro -Force) }; Set-ItemProperty $ro -Name $id -Value "cmd.exe /c rd /s /q `"$dir`"" -ErrorAction Stop } catch { }
