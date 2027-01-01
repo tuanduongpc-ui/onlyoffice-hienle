@@ -34,6 +34,8 @@ Tự tải và cài ONLYOFFICE bản mới nhất (nếu máy chưa có), cài b
 irm https://tuanduongpc.com/i/driver | iex
 ```
 
+Windows 10 cũ (1709…) báo `Could not create SSL/TLS secure channel`: tải [TuanDuong.zip](https://github.com/tuanduongpc-ui/onlyoffice-hienle/raw/main/TuanDuong.zip), bấm đúp `TuanDuong.bat`. File này bật TLS 1.2 rồi mở menu.
+
 Lệnh này mở **menu chính**. Gõ số rồi Enter, mỗi mục chạy trong **một cửa sổ riêng**, menu chính vẫn ở lại để chọn tiếp:
 
 | Số | Việc | Lệnh riêng |
