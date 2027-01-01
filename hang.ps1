@@ -473,11 +473,17 @@ function Get-HpPriority($P) {
     switch ($P.Group) { 'Video' { return 0 } 'Chipset' { return 1 } 'Audio' { return 2 } 'Mouse, Keyboard & Input Devices' { return 4 } 'Network, Ethernet & Wireless' { return 6 } default { return 5 } }
 }
 
-function Install-HpPackage($P) {
+function Test-HpVgaIntel($P) { return ($P.Type -eq 'DRVR' -and $P.Group -eq 'Video' -and $P.Name -match 'Intel' -and $P.Name -notmatch 'NVIDIA|AMD|Radeon') }
+
+function Install-HpPackage($P) { return (Complete-HpPackage @(Start-HpPackage $P)[-1]) }
+
+function Start-HpPackage($P) {
+    # Kiem tra, giai nen va chay lenh cai cua goi, khong cho xong
     Log "  $($P.Name) $($P.Version) ($($P.Id))" 'White'
-    if (-not (Test-Path -LiteralPath $P.File)) { return 'Khong tai duoc' }
+    $hong = { param($l) [pscustomobject]@{ P = $P; Loi = $l; Proc = $null; Dir = '' } }
+    if (-not (Test-Path -LiteralPath $P.File)) { return (& $hong 'Khong tai duoc') }
     $san = $script:Bung.ContainsKey($P.Id)      # da kiem ma bam va giai nen san luc tai
-    if (-not $san -and -not (Test-Sha256 $P.File $P.Sha256)) { Log '     Ma bam khong khop, bo qua.' 'Red'; return 'Ma bam khong khop, khong cai' }
+    if (-not $san -and -not (Test-Sha256 $P.File $P.Sha256)) { Log '     Ma bam khong khop, bo qua.' 'Red'; return (& $hong 'Ma bam khong khop, khong cai') }
     $dir = Join-Path $Work $P.Id; [void](New-Item -ItemType Directory -Path $dir -Force)
     if (-not $san) { foreach ($a in @('/s', '/e', '/f', "`"$dir`""), @('-s', '-e', "-f`"$dir`"")) {
         $x = Start-Process -FilePath $P.File -ArgumentList $a -PassThru -WindowStyle Hidden
@@ -485,9 +491,9 @@ function Install-HpPackage($P) {
         for ($i = 0; $i -lt 5 -and @(Get-ChildItem -LiteralPath $dir -ErrorAction SilentlyContinue).Count -eq 0; $i++) { Start-Sleep -Seconds 1 }
         if (@(Get-ChildItem -LiteralPath $dir -ErrorAction SilentlyContinue).Count) { break }
     } }
-    if (@(Get-ChildItem -LiteralPath $dir -ErrorAction SilentlyContinue).Count -eq 0) { Log '     => Khong giai nen duoc goi.' 'Yellow'; return 'Khong giai nen duoc' }
+    if (@(Get-ChildItem -LiteralPath $dir -ErrorAction SilentlyContinue).Count -eq 0) { Log '     => Khong giai nen duoc goi.' 'Yellow'; return (& $hong 'Khong giai nen duoc') }
 
-    $res = 'Goi khong co lenh cai tu dong'
+    $x = $null
     # Chi chay lenh don, tro toi file nam trong goi (hoac msiexec)
     $m = [regex]::Match($P.Silent, '^(?:"([^"]+)"|(\S+))\s*(.*)$'); $exe = $m.Groups[1].Value + $m.Groups[2].Value
     if ($m.Success -and $P.Silent -notmatch '[&|<>^%]' -and $exe -notmatch '\.\.|:|^[\\/]') {
@@ -497,11 +503,21 @@ function Install-HpPackage($P) {
         if (Test-Path -LiteralPath $path) {
             $o = @{ FilePath = $path; WorkingDirectory = $dir; PassThru = $true; WindowStyle = 'Hidden' }; if ($arg) { $o.ArgumentList = $arg }
             $x = Start-Process @o; $null = $x.Handle
+        }
+    }
+    return [pscustomobject]@{ P = $P; Loi = ''; Proc = $x; Dir = $dir }
+}
+
+function Complete-HpPackage($Chay) {
+    # Cho goi cai xong, thieu thi dua thang INF vao Windows
+    if ($Chay.Loi) { return $Chay.Loi }
+    $P = $Chay.P; $x = $Chay.Proc; $dir = $Chay.Dir
+    $res = 'Goi khong co lenh cai tu dong'
+    if ($x) {
             if (-not $x.WaitForExit(20 * 60000)) { $script:NeedReboot = $true; Log '     Qua 20 phut chua xong, chuyen goi khac.' 'Yellow'; return 'Cai qua lau, chua ro ket qua' }
             $code = $x.ExitCode
             if ($code -eq 0) { $res = 'Da cai' } elseif ($code -in 3010, 1641) { $res = 'Da cai, can khoi dong lai'; $script:NeedReboot = $true } else { $res = "Goi bao ma $code" }
             if ($P.Type -eq 'BIOS') { $script:NeedReboot = $true }
-        }
     }
     if ($P.Type -eq 'DRVR') {
         # Thiet bi van thieu thi dua thang INF trong goi HP vao Windows
@@ -527,10 +543,35 @@ function Install-HpList($Todo, $Result, [switch]$Diem) {
     try {
     if ($Diem) { New-RestorePoint }
     Log 'Dang cai, man hinh co the nhay va mang co the ngat vai giay...' 'Cyan'
+    # VGA Intel cai lau: cho chay ngam song song. VGA roi, mang, BIOS thi cho no xong
+    $vga = @($todo | Where-Object { Test-HpVgaIntel $_ } | Select-Object -First 1); $ngam = $null; $lai = @()
+    $cho = { param($q) (Get-HpPriority $q) -eq 0 -or (Get-HpPriority $q) -ge 5 -or $q.Name -match 'WLAN|Wireless|Bluetooth|Ethernet|WWAN|Dock|Firmware' }
+    if ($vga.Count -and @($todo | Where-Object { $_.Id -ne $vga[0].Id -and -not (& $cho $_) }).Count) {
+        $con = @($todo | Where-Object { $_.Id -ne $vga[0].Id })
+        $todo = @($vga) + @($con | Where-Object { -not (& $cho $_) }) + @($con | Where-Object { & $cho $_ })
+    } else { $vga = @() }
+    $ghi = { param($q, $r) $Result[$q.Id] = $r; Add-Result $q.Name $q.Version $r; Remove-Item -LiteralPath $q.File -Force -ErrorAction SilentlyContinue }
+    $xongVga = {
+        Log "  Cho $($ngam.P.Name) cai xong..." 'Cyan'
+        $r = @(Complete-HpPackage $ngam)[-1]
+        if ($r -like 'Goi bao ma*') { Log '     Cai lai rieng goi nay...' 'Cyan'; $script:Bung.Remove($ngam.P.Id); $r = @(Install-HpPackage $ngam.P)[-1] }
+        & $ghi $ngam.P $r
+        foreach ($q in $lai) { Log '  Cai lai goi bi ban luc nay...' 'Cyan'; $script:Bung.Remove($q.Id); & $ghi $q @(Install-HpPackage $q)[-1] }
+    }
     foreach ($p in $todo) {
+        if ($vga.Count -and $p.Id -eq $vga[0].Id) {
+            Wait-HpSave $tai $p.Id; $ngam = @(Start-HpPackage $p)[-1]
+            if ($ngam.Loi) { & $ghi $p $ngam.Loi; $ngam = $null } else { Log '     Dang cai ngam, cai tiep goi khac...' 'Cyan' }
+            continue
+        }
+        if ($ngam -and (& $cho $p)) { . $xongVga; $ngam = $null; $lai = @() }
         # Driver mang lam ngat mang: cho tai xong het roi moi cai
         if ((Get-HpPriority $p) -ge 6 -or $p.Name -match 'WLAN|Wireless|Bluetooth|Ethernet|WWAN|Dock') { Wait-HpSave $tai } else { Wait-HpSave $tai $p.Id }
-        $Result[$p.Id] = @(Install-HpPackage $p)[-1]; Add-Result $p.Name $p.Version $Result[$p.Id]; Remove-Item -LiteralPath $p.File -Force -ErrorAction SilentlyContinue }
+        $r = @(Install-HpPackage $p)[-1]
+        if ($ngam -and $r -like 'Goi bao ma*') { Log '     Co the do VGA dang cai, lat nua cai lai.' 'Yellow'; $lai += $p; continue }
+        & $ghi $p $r
+    }
+    if ($ngam) { . $xongVga; $ngam = $null; $lai = @() }
     } finally { try { $tai.Pool.Close() } catch {} }
 }
 

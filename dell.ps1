@@ -434,14 +434,26 @@ function Test-Package($P) {
     return ''
 }
 
-function Install-Package($P, [switch]$Force) {
+function Test-VgaIntel($P) { return ($P.Type -eq 'DRVR' -and "$($P.Category) $($P.Name)" -match 'Video|Graphics|Display' -and $P.Name -match 'Intel' -and $P.Name -notmatch 'NVIDIA|AMD|Radeon') }
+
+function Start-Package($P, [switch]$Force) {
+    # Kiem tra va chay goi, khong cho xong. Loi = ly do khong chay duoc
     if ($P.Type -ne 'APAC' -or $P.Category -notmatch 'Audio') { Log "  $($P.Name) $($P.Version)" 'White' }
     $bad = Test-Package $P
-    if ($bad) { return $bad }
+    if ($bad) { return [pscustomobject]@{ P = $P; Loi = $bad; Proc = $null; Log = '' } }
     $log = Join-Path $Work ($P.Id + '.log')
     $opt = @('/s', "/l=`"$log`""); if ($Force) { $opt += '/f' }
     $proc = Start-Process -FilePath $P.File -ArgumentList $opt -PassThru -WindowStyle Hidden
     $null = $proc.Handle     # can de doc duoc ma thoat
+    return [pscustomobject]@{ P = $P; Loi = ''; Proc = $proc; Log = $log }
+}
+
+function Install-Package($P, [switch]$Force) { return (Complete-Package @(Start-Package $P -Force:$Force)[-1]) }
+
+function Complete-Package($Chay) {
+    # Cho goi cai xong va doc ket qua
+    if ($Chay.Loi) { return $Chay.Loi }
+    $P = $Chay.P; $proc = $Chay.Proc; $log = $Chay.Log
     if (-not $proc.WaitForExit($PhutCho * 60000)) { Log "     Qua $PhutCho phut chua xong, chuyen goi khac." 'Yellow'; $script:NeedReboot = $true; return 'Cai qua lau, chua ro ket qua' }
     $code = $proc.ExitCode
     if (Test-Path -LiteralPath $log) { try { Add-Content -LiteralPath $LogFile -Value (Get-Content -LiteralPath $log -Raw) -Encoding UTF8 } catch {} }
@@ -866,7 +878,33 @@ function Main {
             try { Checkpoint-Computer -Description 'Truoc khi cai driver Dell' -RestorePointType DEVICE_DRIVER_INSTALL -ErrorAction Stop -WarningAction Stop; Log '  Xong.' }
             catch { Log "  Khong tao duoc, van tiep tuc: $($_.Exception.Message)" 'Yellow'; Log '  Giai thich: Thuong do System Protection dang tat. Khong anh huong viec cai driver.' 'Cyan' }
             Log 'Dang cai, man hinh co the nhay va mang co the ngat vai giay...' 'Cyan'
+            # VGA Intel cai lau: cho chay ngam song song voi cac goi khac. VGA roi, mang, firmware, BIOS thi cho no xong
+            $vga = @($todo | Where-Object { Test-VgaIntel $_ } | Select-Object -First 1); $ngam = $null; $lai = @()
+            $cho = { param($q) (Get-Priority $q) -eq 0 -or (Get-Priority $q) -ge 5 -or $q.Type -match '^(BIOS|FRMW)$' }
+            if ($vga.Count -and @($todo | Where-Object { $_.Id -ne $vga[0].Id -and -not (& $cho $_) }).Count) {
+                $con = @($todo | Where-Object { $_.Id -ne $vga[0].Id })
+                $todo = @($vga) + @($con | Where-Object { -not (& $cho $_) }) + @($con | Where-Object { & $cho $_ })
+            } else { $vga = @() }
+            $xongVga = {
+                Log "  Cho $($ngam.P.Name) cai xong..." 'Cyan'
+                $r = @(Complete-Package $ngam)[-1]
+                if ($r -match '^(Cai khong thanh cong|Thieu phan mem)') { Log '     Cai lai rieng goi nay...' 'Cyan'; $r = @(Install-Package $ngam.P)[-1] }
+                $result[$ngam.P.Id] = $r; $t = Get-Why $r; if ($t) { Log "        Giai thich: $t" 'Cyan' }
+                Remove-Item -LiteralPath $ngam.P.File -Force -ErrorAction SilentlyContinue
+                foreach ($q in $lai) {
+                    Log '  Cai lai goi bi ban luc nay...' 'Cyan'
+                    if ($q.Type -eq 'APAC' -and $q.Category -match 'Audio') { $r = @(Install-AudioApp $q)[-1] } else { $r = @(Install-Package $q)[-1] }
+                    $result[$q.Id] = $r; $t = Get-Why $r; if ($t) { Log "        Giai thich: $t" 'Cyan' }
+                    Remove-Item -LiteralPath $q.File -Force -ErrorAction SilentlyContinue
+                }
+            }
             foreach ($p in $todo) {
+                if ($vga.Count -and $p.Id -eq $vga[0].Id) {
+                    Wait-Save $tai $p.Id; $ngam = @(Start-Package $p)[-1]
+                    if (-not $ngam.Loi) { Log '     Dang cai ngam, cai tiep goi khac...' 'Cyan'; continue }
+                    $result[$p.Id] = $ngam.Loi; $ngam = $null; continue
+                }
+                if ($ngam -and (& $cho $p)) { . $xongVga; $ngam = $null; $lai = @() }
                 # Driver mang lam ngat mang: cho tai xong het roi moi cai
                 if ("$($p.Category) $($p.Name)" -match 'Network|Ethernet|Wireless|Wi-?Fi|WLAN|Bluetooth|WWAN|\bLTE\b|\b5G\b|Modem|Dock' -or $p.Type -match '^(BIOS|FRMW)$') { Wait-Save $tai } else { Wait-Save $tai $p.Id }
                 if ($p.Type -eq 'APAC' -and $p.Category -match 'Audio') { $res = @(Install-AudioApp $p)[-1] } else { $res = @(Install-Package $p)[-1] }
@@ -881,10 +919,12 @@ function Main {
                     & choice.exe /C CK /N /T 30 /D K
                     if ($LASTEXITCODE -eq 1) { $res = @(Install-Package $p -Force)[-1] }
                 }
+                if ($ngam -and $res -match '^(Cai khong thanh cong|Thieu phan mem)') { Log '     Co the do VGA dang cai, lat nua cai lai.' 'Yellow'; $lai += $p; $result[$p.Id] = $res; continue }
                 $result[$p.Id] = $res
                 $t = Get-Why $res; if ($t) { Log "        Giai thich: $t" 'Cyan' }
                 Remove-Item -LiteralPath $p.File -Force -ErrorAction SilentlyContinue
             }
+            if ($ngam) { . $xongVga; $ngam = $null; $lai = @() }
             } finally { Stop-Save $tai }
             & pnputil.exe /scan-devices | Out-Null
             Start-Sleep -Seconds 5
