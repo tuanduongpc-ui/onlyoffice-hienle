@@ -516,8 +516,14 @@ function Get-Portable($App, [string]$Dir) {
         $k = Get-AuthenticodeSignature -LiteralPath $f.FullName
         if ($App.Goi -and "$($k.Status)" -in 'Valid', 'NotSigned') { continue }      # ma SHA-256 cua ca goi da khop
         # Hang khong cho ma SHA-256: file chinh phai do hang ky, file bi sua sau khi ky thi chan, thu vien di kem khong ky thi chi dem
-        if ($App.Trang -and $f.Name -ne $App.Chay -and "$($k.Status)" -in 'Valid', 'NotSigned') { if ("$($k.Status)" -eq 'NotSigned') { $la++ }; continue }
-        if ("$($k.Status)" -ne 'Valid' -or "$($k.SignerCertificate.Subject)" -notmatch $App.Ky) { Log "     $($f.Name) khong co chu ky cua hang, khong chay." 'Red'; Why 'goi tai ve co the da bi cai them ma doc. Dung tai tay, thu lai sau vai ngay.'; $script:Doc = $true; return '' }
+        if ($App.Trang -and $f.Name -ne $App.Chay) {
+            if ("$($k.Status)" -eq 'Valid') { continue }
+            if ("$($k.Status)" -eq 'NotSigned') { $la++; continue }
+            # Chuong trinh phu co chu ky khong hop le (het han, khong ro nguon): bo rieng file do, chuong trinh chinh van chay
+            if ($f.Extension -eq '.exe') { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop; Log "     Bo file phu $($f.Name): chu ky khong hop le ($($k.Status)). $($App.Chay) van chay binh thuong."; continue }
+            if ("$($k.Status)" -ne 'HashMismatch') { $la++; continue }
+        }
+        if ("$($k.Status)" -ne 'Valid' -or "$($k.SignerCertificate.Subject)" -notmatch $App.Ky) { Log "     $($f.Name) khong co chu ky hop le cua hang ($($k.Status)), khong chay." 'Red'; Why 'goi tai ve co the da bi cai them ma doc. Dung tai tay, thu lai sau vai ngay.'; $script:Doc = $true; return '' }
     }
     if ($App.Trang) { Log "     $($App.Chay) co chu ky so hop le cua hang."; if ($la) { Log "     $la thu vien di kem hang khong ky so (binh thuong), goi tai thang tu trang cua hang." } } elseif ($App.Goi) { Log '     Ma SHA-256 khop voi kho cua Microsoft.' } else { Log "     Ma SHA-256 va chu ky so hop le." }
     $bit = '32'; if ($Is64) { $bit = '64' }
