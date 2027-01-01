@@ -63,6 +63,7 @@ $Apps = @(
     [pscustomobject]@{ Name = 'BatteryInfoView'; Chay = 'BatteryInfoView.exe'; Goi = 'manifests/n/NirSoft/BatteryInfoView'; Id = 'NirSoft.BatteryInfoView'; Page = 'https://www.nirsoft.net/utils/battery_information_view.html'
         Url = $(if ($Is64) { 'https://www.nirsoft.net/utils/batteryinfoview-x64.zip' } else { 'https://www.nirsoft.net/utils/batteryinfoview.zip' }); Ver = '1.27'
         Sha = $(if ($Is64) { 'A01A2DFAE2B136ADE4EFE88B36993256B6121DB0F797A827C2B8EEA16105246F' } else { 'BE98EE432621656CE6041C962964C3E27E998CABD25B535F1102523110538AF7' }); Note = 'chai pin' }
+    [pscustomobject]@{ Name = 'Test ban phim'; Lenh = 'phim.ps1'; Mo = $true; Page = 'https://tuanduongpc.com/i/phim'; Note = '' }
     # Thanh phan Windows, cai bang DISM (Windows 11 tu 26H1 dung bo cai rieng cua Microsoft, xem Install-Net35)
     [pscustomobject]@{ Name = '.NET Framework 3.5'; Net35 = $true; Ky = 'O=Microsoft Corporation'; Page = 'https://learn.microsoft.com/dotnet/framework/install/dotnet-35-windows-11'; Note = '' }
     # Odt: ma san pham trong bo cai Office cua Microsoft (Office Deployment Tool), xem Install-Office. Chi cai, khong kich hoat thay
@@ -124,7 +125,7 @@ function Get-Installed($App) {
         $x = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v3.5' -ErrorAction SilentlyContinue
         if ($x -and $x.Install -eq 1) { return "$($x.Version)" } else { return '' }
     }
-    if ($App.Chay) { return '' }
+    if ($App.Chay -or $App.Mo) { return '' }
     if ($App.Odt) { $c = Get-C2R; if ($c.Id -contains $App.Odt) { return $c.Ver } else { return '' } }
     if ($App.Kho -or $App.Van) {
         $x = @(Get-ChildItem -LiteralPath (Join-Path $env:ProgramFiles $App.Thu) -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $App.Exe })[0]
@@ -572,6 +573,7 @@ function Install-App($App) {
     if ($App.Lenh) {
         if ($App.Can -and -not (Get-Installed $App)) { Why 'may chua co ONLYOFFICE. Tich muc ONLYOFFICE (cai moi), muc do da gom ca phan tinh chinh.'; return 'Chua lam: may chua co ONLYOFFICE' }
         Open-Window $App.Lenh "$($App.Name) - May tinh Tuan Duong"
+        if ($App.Mo) { return "Da mo $($App.Name)" }
         return 'Da mo cua so rieng, xem ket qua trong cua so do'
     }
     if ($App.Kho) {
@@ -655,7 +657,7 @@ function Main {
     Write-Host '=== TAI PHAN MEM - May tinh Tuan Duong ===' -ForegroundColor Cyan
     if ([Environment]::OSVersion.Version.Build -lt 10240) { Log 'Chi ho tro Windows 10 va 11.' 'Red'; return }
     $list = @(foreach ($a in $Apps) {
-        $v = Get-Installed $a; $t = $a.Name; if ($a.Chay) { $t += '  -  portable' } elseif ($a.Can) { if (-not $v) { $t += '  -  may chua co ONLYOFFICE' } } elseif ($v) { $t += "  -  dang co $v" } else { $t += '  -  chua cai' }; if ($a.Note) { $t += "  ($($a.Note))" }
+        $v = Get-Installed $a; $t = $a.Name; if ($a.Chay -or $a.Mo) { $t += '  -  portable' } elseif ($a.Can) { if (-not $v) { $t += '  -  may chua co ONLYOFFICE' } } elseif ($v) { $t += "  -  dang co $v" } else { $t += '  -  chua cai' }; if ($a.Note) { $t += "  ($($a.Note))" }
         [pscustomobject]@{ App = $a; Text = $t }
     })
     $r = Show-Picker $list

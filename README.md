@@ -164,6 +164,8 @@ CPU-Z và HWMonitor là bản portable: tải về chạy ngay, không cài, t�
 
 DiskGenius Free (chia, tăng giảm phân vùng) cũng chạy ngay rồi tự xóa, lấy bản mới nhất từ diskgenius.com. Hãng không công bố mã SHA-256 nên công cụ đòi `DiskGenius.exe` phải có chữ ký của hãng và chặn mọi file bị sửa sau khi ký. Trước khi chạy có hỏi lại, vì chương trình sửa thẳng ổ cứng.
 
+Test bàn phím: `irm https://tuanduongpc.com/i/phim | iex`, hoặc tích trong `i/tool`. Xanh = tốt, vàng = đang giữ hoặc kẹt, đỏ = nhảy đúp. Không cài gì, tắt là xong.
+
 Hard Disk Sentinel (sức khỏe ổ cứng, bản dùng thử của hãng) và BatteryInfoView (độ chai pin laptop) cũng chạy ngay rồi tự xóa. HDSentinel phải có chữ ký của hãng; BatteryInfoView không có chữ ký số nên công cụ đối chiếu mã SHA-256 với kho winget của Microsoft.
 
 Office Home & Business 2024 tải và cài bằng Office Deployment Tool của Microsoft (mã `HomeBusiness2024Retail`), chọn được tiếng Việt hoặc tiếng Anh. Công cụ không kích hoạt thay: cần key bản quyền, nhập ở [setup.office.com](https://setup.office.com). Nếu máy đang có Office khác, công cụ hỏi trước khi gỡ. Chọn **Chỉ tải về Desktop** để lấy trọn bộ chép vào USB.
