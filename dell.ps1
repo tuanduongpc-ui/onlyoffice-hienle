@@ -22,7 +22,7 @@ if (-not $isAdmin -or $is32on64) {
 }
 
 # ===== TUY CHINH =====
-$SoLuong  = 3      # so goi tai cung luc (goi Dell kha nang, co goi gan 1 GB)
+$SoLuong  = 5      # so goi tai cung luc (goi Dell kha nang, co goi gan 1 GB)
 $PhutCho  = 30     # thoi gian cho toi da cho moi goi khi cai
 # =====================
 
@@ -388,29 +388,38 @@ function Get-NewBios($Packages) {
 }
 
 # ---------- Tai song song va cai ----------
-function Save-Package($Packages) {
+function Start-Save($Packages) {
+    # Bat dau tai ngam theo dung thu tu cai. Goi nao tai xong thi cai duoc ngay, khong cho tai het
     $pool = [runspacefactory]::CreateRunspacePool(1, $SoLuong); $pool.Open()
-    try {
-        $run = @(foreach ($p in $Packages) {
-            $p | Add-Member -NotePropertyName File -NotePropertyValue (Join-Path $Work ($p.Id + '.exe')) -Force
-            $ps = [powershell]::Create(); $ps.RunspacePool = $pool
-            [void]$ps.AddScript({
-                param($Url, $File, $Agent, $Url2)
-                for ($i = 0; $i -lt 4; $i++) {
-                    try { $w = New-Object Net.WebClient; $w.Headers['User-Agent'] = $Agent; $u = $Url; if ($Url2 -and $i % 2) { $u = $Url2 }; $w.DownloadFile($u, $File); return 'OK' } catch { $e = $_.Exception.Message; Start-Sleep -Seconds 3 }
-                }
-                return $e
-            }.ToString()).AddArgument($(if ($p.Web) { $p.Url } else { Get-DellUrl $p.Path })).AddArgument($p.File).AddArgument($Agent).AddArgument($(if ($p.Web) { Get-DellUrl $p.Path } else { '' }))
-            [pscustomobject]@{ PS = $ps; Handle = $ps.BeginInvoke(); Package = $p }
-        })
-        $n = 0
-        foreach ($x in $run) {
-            $r = ''; try { $r = "$(@($x.PS.EndInvoke($x.Handle))[0])" } catch { $r = $_.Exception.Message }
-            $x.PS.Dispose(); $n++
-            if ($r -eq 'OK') { Log "  [$n/$($run.Count)] Da tai $($x.Package.Name)" } else { Log "  [$n/$($run.Count)] Tai loi $($x.Package.Name): $r" 'Yellow' }
-        }
-    } finally { $pool.Close() }
+    $run = @(foreach ($p in $Packages) {
+        $p | Add-Member -NotePropertyName File -NotePropertyValue (Join-Path $Work ($p.Id + '.exe')) -Force
+        $ps = [powershell]::Create(); $ps.RunspacePool = $pool
+        [void]$ps.AddScript({
+            param($Url, $File, $Agent, $Url2)
+            for ($i = 0; $i -lt 8; $i++) {
+                try { $w = New-Object Net.WebClient; $w.Headers['User-Agent'] = $Agent; $u = $Url; if ($Url2 -and $i % 2) { $u = $Url2 }; $w.DownloadFile($u, $File); return 'OK' } catch { $e = $_.Exception.Message; if ($i -and $e -match '404') { return $e }; Start-Sleep -Seconds 3 }
+            }
+            return $e
+        }.ToString()).AddArgument($(if ($p.Web) { $p.Url } else { Get-DellUrl $p.Path })).AddArgument($p.File).AddArgument($Agent).AddArgument($(if ($p.Web) { Get-DellUrl $p.Path } else { '' }))
+        [pscustomobject]@{ PS = $ps; Handle = $ps.BeginInvoke(); Package = $p; Xong = $false }
+    })
+    return [pscustomobject]@{ Pool = $pool; Run = $run; Dem = 0 }
 }
+
+function Wait-Save($Tai, [string]$Id) {
+    # Cho tai xong mot goi, hoac tat ca neu khong ghi Id
+    foreach ($x in $Tai.Run) {
+        if ($x.Xong -or ($Id -and $x.Package.Id -ne $Id)) { continue }
+        if (-not $x.Handle.IsCompleted) { Log "  Cho tai $($x.Package.Name)..." }
+        $r = ''; try { $r = "$(@($x.PS.EndInvoke($x.Handle))[0])" } catch { $r = $_.Exception.Message }
+        $x.PS.Dispose(); $x.Xong = $true; $Tai.Dem++
+        if ($r -eq 'OK') { Log "  [$($Tai.Dem)/$($Tai.Run.Count)] Da tai $($x.Package.Name)" } else { Log "  [$($Tai.Dem)/$($Tai.Run.Count)] Tai loi $($x.Package.Name): $r" 'Yellow' }
+    }
+}
+
+function Stop-Save($Tai) { if ($Tai) { try { $Tai.Pool.Close() } catch {} } }
+
+function Save-Package($Packages) { $tai = Start-Save $Packages; try { Wait-Save $tai } finally { Stop-Save $tai } }
 
 function Set-Marked([string]$Id) {
     try { if (-not (Test-Path $Mark)) { [void](New-Item -Path $Mark -Force) }; [void](New-ItemProperty -Path $Mark -Name $Id -Value (Get-Date -Format 'yyyy-MM-dd') -Force) } catch {}
@@ -850,13 +859,16 @@ function Main {
             $mb = [math]::Round((($todo | Measure-Object Size -Sum).Sum) / 1MB) + 200 * @($todo | Where-Object { -not $_.Size }).Count   # goi khong ro dung luong: tinh 200 MB
             $free = [math]::Round((Get-PSDrive ($env:SystemRoot.Substring(0, 1))).Free / 1MB)
             if ($free -lt $mb * 3 + 1000) { Log "O dia con $free MB, can khoang $($mb * 3 + 1000) MB. Hay don bot roi chay lai." 'Red'; return }
+            Log "Dang tai $($todo.Count) goi, khoang $mb MB, tai xong goi nao cai goi do..." 'Cyan'
+            $tai = Start-Save $todo
+            try {
             Log 'Tao diem khoi phuc he thong...'
             try { Checkpoint-Computer -Description 'Truoc khi cai driver Dell' -RestorePointType DEVICE_DRIVER_INSTALL -ErrorAction Stop -WarningAction Stop; Log '  Xong.' }
             catch { Log "  Khong tao duoc, van tiep tuc: $($_.Exception.Message)" 'Yellow'; Log '  Giai thich: Thuong do System Protection dang tat. Khong anh huong viec cai driver.' 'Cyan' }
-            Log "Dang tai $($todo.Count) goi, khoang $mb MB..." 'Cyan'
-            Save-Package $todo
             Log 'Dang cai, man hinh co the nhay va mang co the ngat vai giay...' 'Cyan'
             foreach ($p in $todo) {
+                # Driver mang lam ngat mang: cho tai xong het roi moi cai
+                if ("$($p.Category) $($p.Name)" -match 'Network|Ethernet|Wireless|Wi-?Fi|WLAN|Bluetooth|WWAN|\bLTE\b|\b5G\b|Modem|Dock' -or $p.Type -match '^(BIOS|FRMW)$') { Wait-Save $tai } else { Wait-Save $tai $p.Id }
                 if ($p.Type -eq 'APAC' -and $p.Category -match 'Audio') { $res = @(Install-AudioApp $p)[-1] } else { $res = @(Install-Package $p)[-1] }
                 if ($mode -eq 5 -and $p.Type -eq 'DRVR' -and $res -match '\(ma 3\)$' -and "$($p.Category) $($p.Name)" -match 'Audio|Touchpad') {
                     # Nguoi dung da tich goi nay: Windows hay tu cai ban chung moi hon, can thay bang ban Dell
@@ -873,6 +885,7 @@ function Main {
                 $t = Get-Why $res; if ($t) { Log "        Giai thich: $t" 'Cyan' }
                 Remove-Item -LiteralPath $p.File -Force -ErrorAction SilentlyContinue
             }
+            } finally { Stop-Save $tai }
             & pnputil.exe /scan-devices | Out-Null
             Start-Sleep -Seconds 5
         }

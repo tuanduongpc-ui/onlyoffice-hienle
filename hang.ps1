@@ -29,6 +29,7 @@ try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 if ("$env:TD_MENU" -notmatch '^(dell|hang|driver|update)$') { $env:TD_MENU = 'hang' }     # noi quay lai khi bam M
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+[Net.ServicePointManager]::DefaultConnectionLimit = 16     # mac dinh Windows chi cho 2 ket noi moi may chu
 
 $Agent   = 'TuanDuong-Driver-Tool/1.0 (+https://tuanduongpc.com)'
 $Build   = [Environment]::OSVersion.Version.Build
@@ -429,6 +430,44 @@ function Set-HpAdvice($List, $Devices) {
     }
 }
 
+function Start-HpSave($List) {
+    # Tai ngam theo thu tu cai; tai xong thi kiem ma bam va giai nen luon, de luc cai khoi phai cho
+    $pool = [runspacefactory]::CreateRunspacePool(1, 4); $pool.Open()
+    $run = @(foreach ($p in $List) {
+        $ps = [powershell]::Create(); $ps.RunspacePool = $pool
+        [void]$ps.AddScript({
+            param($Url, $File, $Agent, $Sha, $Dir)
+            [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072
+            $e = ''; $ok = $false
+            for ($i = 0; $i -lt 8 -and -not $ok; $i++) {
+                try { $w = New-Object Net.WebClient; $w.Headers['User-Agent'] = $Agent; $w.DownloadFile($Url, $File); $ok = $true }
+                catch { $e = $_.Exception.Message; if ($e -match '404') { return $e }; Start-Sleep -Seconds 2 }
+            }
+            if (-not $ok) { return $e }
+            try {
+                if ($Sha -notmatch '^[0-9A-Fa-f]{64}$' -or (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash -ne $Sha) { return 'OK' }
+                [void](New-Item -ItemType Directory -Path $Dir -Force)
+                $x = Start-Process -FilePath $File -ArgumentList '/s', '/e', '/f', "`"$Dir`"" -PassThru -WindowStyle Hidden; $null = $x.Handle
+                if ($x.WaitForExit(10 * 60000) -and $x.ExitCode -eq 0 -and @(Get-ChildItem -LiteralPath $Dir).Count) { return 'BUNG' }
+            } catch { }
+            return 'OK'
+        }.ToString()).AddArgument($p.Url).AddArgument($p.File).AddArgument($Agent).AddArgument($p.Sha256).AddArgument((Join-Path $Work $p.Id))
+        [pscustomobject]@{ PS = $ps; Handle = $ps.BeginInvoke(); P = $p; Xong = $false }
+    })
+    return [pscustomobject]@{ Pool = $pool; Run = $run; Dem = 0 }
+}
+
+function Wait-HpSave($Tai, [string]$Id) {
+    foreach ($x in $Tai.Run) {
+        if ($x.Xong -or ($Id -and $x.P.Id -ne $Id)) { continue }
+        if (-not $x.Handle.IsCompleted) { Log "  Cho tai $($x.P.Name)..." }
+        $r = ''; try { $r = "$(@($x.PS.EndInvoke($x.Handle))[0])" } catch { $r = $_.Exception.Message }
+        $x.PS.Dispose(); $x.Xong = $true; $Tai.Dem++
+        if ($r -eq 'BUNG') { $script:Bung[$x.P.Id] = 1 }
+        if ($r -in 'OK', 'BUNG') { Log "  [$($Tai.Dem)/$($Tai.Run.Count)] Da tai $($x.P.Name)" } else { Log "  [$($Tai.Dem)/$($Tai.Run.Count)] Tai loi $($x.P.Name): $r" 'Yellow' }
+    }
+}
+
 function Get-HpPriority($P) {
     if ($P.Type -eq 'BIOS') { return 9 }
     switch ($P.Group) { 'Video' { return 0 } 'Chipset' { return 1 } 'Audio' { return 2 } 'Mouse, Keyboard & Input Devices' { return 4 } 'Network, Ethernet & Wireless' { return 6 } default { return 5 } }
@@ -437,14 +476,15 @@ function Get-HpPriority($P) {
 function Install-HpPackage($P) {
     Log "  $($P.Name) $($P.Version) ($($P.Id))" 'White'
     if (-not (Test-Path -LiteralPath $P.File)) { return 'Khong tai duoc' }
-    if (-not (Test-Sha256 $P.File $P.Sha256)) { Log '     Ma bam khong khop, bo qua.' 'Red'; return 'Ma bam khong khop, khong cai' }
+    $san = $script:Bung.ContainsKey($P.Id)      # da kiem ma bam va giai nen san luc tai
+    if (-not $san -and -not (Test-Sha256 $P.File $P.Sha256)) { Log '     Ma bam khong khop, bo qua.' 'Red'; return 'Ma bam khong khop, khong cai' }
     $dir = Join-Path $Work $P.Id; [void](New-Item -ItemType Directory -Path $dir -Force)
-    foreach ($a in @('/s', '/e', '/f', "`"$dir`""), @('-s', '-e', "-f`"$dir`"")) {
+    if (-not $san) { foreach ($a in @('/s', '/e', '/f', "`"$dir`""), @('-s', '-e', "-f`"$dir`"")) {
         $x = Start-Process -FilePath $P.File -ArgumentList $a -PassThru -WindowStyle Hidden
         if (-not $x.WaitForExit(10 * 60000)) { try { $x.Kill() } catch {} }
         for ($i = 0; $i -lt 5 -and @(Get-ChildItem -LiteralPath $dir -ErrorAction SilentlyContinue).Count -eq 0; $i++) { Start-Sleep -Seconds 1 }
         if (@(Get-ChildItem -LiteralPath $dir -ErrorAction SilentlyContinue).Count) { break }
-    }
+    } }
     if (@(Get-ChildItem -LiteralPath $dir -ErrorAction SilentlyContinue).Count -eq 0) { Log '     => Khong giai nen duoc goi.' 'Yellow'; return 'Khong giai nen duoc' }
 
     $res = 'Goi khong co lenh cai tu dong'
@@ -476,16 +516,22 @@ function Install-HpPackage($P) {
     return $res
 }
 
-function Install-HpList($Todo, $Result) {
+function Install-HpList($Todo, $Result, [switch]$Diem) {
     $todo = @($Todo | Sort-Object @{ E = { Get-HpPriority $_ } }, Name)
     $mb = [math]::Round((($todo | Measure-Object Size -Sum).Sum) / 1MB)
     $free = [math]::Round((Get-PSDrive ($env:SystemRoot.Substring(0, 1))).Free / 1MB)
     if ($free -lt $mb * 3 + 1000) { Log "O dia con $free MB, can khoang $($mb * 3 + 1000) MB. Hay don bot roi chay lai." 'Red'; return }
-    Log "Dang tai $($todo.Count) goi, khoang $mb MB..." 'Cyan'
+    Log "Dang tai $($todo.Count) goi, khoang $mb MB, tai xong goi nao cai goi do..." 'Cyan'
     foreach ($p in $todo) { $p.File = Join-Path $Work "$($p.Id).exe" }
-    [void]@(Save-Many $todo)
+    $script:Bung = @{}; $tai = Start-HpSave $todo
+    try {
+    if ($Diem) { New-RestorePoint }
     Log 'Dang cai, man hinh co the nhay va mang co the ngat vai giay...' 'Cyan'
-    foreach ($p in $todo) { $Result[$p.Id] = @(Install-HpPackage $p)[-1]; Add-Result $p.Name $p.Version $Result[$p.Id]; Remove-Item -LiteralPath $p.File -Force -ErrorAction SilentlyContinue }
+    foreach ($p in $todo) {
+        # Driver mang lam ngat mang: cho tai xong het roi moi cai
+        if ((Get-HpPriority $p) -ge 6 -or $p.Name -match 'WLAN|Wireless|Bluetooth|Ethernet|WWAN|Dock') { Wait-HpSave $tai } else { Wait-HpSave $tai $p.Id }
+        $Result[$p.Id] = @(Install-HpPackage $p)[-1]; Add-Result $p.Name $p.Version $Result[$p.Id]; Remove-Item -LiteralPath $p.File -Force -ErrorAction SilentlyContinue }
+    } finally { try { $tai.Pool.Close() } catch {} }
 }
 
 function Invoke-HpPick([string]$Board, [string]$Model, $Devices) {
@@ -518,8 +564,7 @@ function Invoke-HpPick([string]$Board, [string]$Model, $Devices) {
         if ($why) { Log "$($p.Name): $why" 'Yellow'; $result[$p.Id] = $why; Add-Result $p.Name $p.Version $why; $todo = @($todo | Where-Object { $_.Id -ne $p.Id }) }
     }
     if ($todo.Count) {
-        New-RestorePoint
-        Install-HpList $todo $result
+        Install-HpList $todo $result -Diem
         # Thiet bi moi hien ra sau khi cai (vd. chip am thanh): cai tiep goi HP khop
         & pnputil.exe /scan-devices | Out-Null; Start-Sleep -Seconds 4
         $had = @{}; foreach ($d in $Devices) { $had[$d.Id] = 1 }
