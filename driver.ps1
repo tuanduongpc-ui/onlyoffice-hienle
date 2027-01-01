@@ -338,7 +338,7 @@ function Start-DownloadAhead($Candidates) {
     $jobs = @{}
     foreach ($c in $Candidates) {
         if ($c -and -not $script:Dialog.ContainsKey($c.Guid)) {
-            $jobs[$c.Guid] = [pscustomobject]@{ Guid = $c.Guid; Url = "$Catalog/DownloadDialog.aspx"; Cab = (Join-Path $Work ('pre_' + $c.Guid + '.cab')); Hosts = $MayChu }
+            $jobs[$c.Guid] = [pscustomobject]@{ Guid = $c.Guid; Url = "$Catalog/DownloadDialog.aspx"; Cab = (Join-Path $Work ('pre_' + $c.Guid + '.cab')); Dir = (Join-Path $Work ('bung_' + $c.Guid)); Hosts = $MayChu }
         }
     }
     if ($jobs.Count -eq 0) { return }
@@ -352,15 +352,31 @@ function Start-DownloadAhead($Candidates) {
         $json = '[{"size":0,"updateID":"' + $j.Guid + '","uidInfo":"' + $j.Guid + '"}]'
         $html = $w.UploadString($j.Url, 'updateIDs=' + [uri]::EscapeDataString($json))
         $url = [regex]::Match($html, "files\[\d+\]\.url\s*=\s*'([^']+\.cab)'").Groups[1].Value
-        $ok = $false
+        $ok = $false; $bung = $false
         if ($url -and ([uri]$url).Host -match $j.Hosts) {
             try { (New-Object Net.WebClient).DownloadFile($url, $j.Cab); $ok = $true } catch {}
         }
-        [pscustomobject]@{ Html = $html; Url = $url; Ok = $ok }
+        if ($ok) {
+            # Kiem ma bam va giai nen san; khong khop thi de buoc sau kiem lai va bo
+            try {
+                $i = [regex]::Match($html, "files\[(\d+)\]\.url\s*=\s*'" + [regex]::Escape($url) + "'").Groups[1].Value
+                $alg = 'SHA256'; $want = [regex]::Match($html, "files\[$i\]\.sha256\s*=\s*'([^']*)'").Groups[1].Value
+                if (-not $want) { $alg = 'SHA1'; $want = [regex]::Match($html, "files\[$i\]\.digest\s*=\s*'([^']*)'").Groups[1].Value }
+                $s = [IO.File]::OpenRead($j.Cab); $h = [Security.Cryptography.HashAlgorithm]::Create($alg)
+                try { $have = [Convert]::ToBase64String($h.ComputeHash($s)) } finally { $s.Close() }
+                if ($want -and $have -ceq $want) {
+                    [void](New-Item -ItemType Directory -Path $j.Dir -Force)
+                    & expand.exe '-F:*' $j.Cab $j.Dir | Out-Null
+                    if ($LASTEXITCODE -eq 0) { $bung = $true; Remove-Item -LiteralPath $j.Cab -Force }
+                }
+            } catch {}
+        }
+        [pscustomobject]@{ Html = $html; Url = $url; Ok = $ok; Bung = $bung }
     } | ForEach-Object {
         if ($_.Result) {
             $script:Dialog[$_.Job.Guid] = $_.Result.Html
-            if ($_.Result.Ok) { $script:Cab[$_.Result.Url] = $_.Job.Cab }
+            if ($_.Result.Bung) { if (-not $script:TriedFiles.ContainsKey($_.Result.Url)) { $script:TriedFiles[$_.Result.Url] = $_.Job.Dir } }
+            elseif ($_.Result.Ok) { $script:Cab[$_.Result.Url] = $_.Job.Cab }
         }
     }
 }
@@ -427,6 +443,52 @@ function Get-CatalogPackage($File) {
     Remove-Item -LiteralPath $cab -Force -ErrorAction SilentlyContinue
     $script:TriedFiles[$File.Url] = $dir
     return $dir
+}
+
+function Install-Together($Pairs) {
+    # Cai cung luc goi dau tien cua nhieu thiet bi (toi da 4). Tra ve thiet bi van con loi de cai rieng tung cai
+    $jobs = @{}; $own = @{}
+    foreach ($x in $Pairs) {
+        try { $files = @(Get-CatalogFile $x.Guid) } catch { continue }
+        foreach ($f in $files) {
+            $dir = $script:TriedFiles[$f.Url]
+            if (-not $dir) { continue }
+            foreach ($inf in @(Get-ChildItem -LiteralPath $dir -Recurse -Filter *.inf)) {
+                try { if (-not (Test-InfMatch $inf.FullName $x.Dev.Ids)) { continue } } catch { continue }
+                $jobs[$inf.FullName] = $inf.Name; $own[$x.Dev.Id] = 1
+            }
+        }
+    }
+    if ($own.Count -lt 2) { return @($Pairs | ForEach-Object { $_.Dev }) }
+    if (-not $script:Restored) { $script:Restored = $true; New-RestorePoint }
+    Log "  Dang cai cung luc $($jobs.Count) driver cho $($own.Count) thiet bi..." 'Cyan'
+    $cho = New-Object Collections.Queue; foreach ($k in @($jobs.Keys | Sort-Object)) { $cho.Enqueue($k) }
+    $chay = @(); $n = 0; $het = (Get-Date).AddMinutes(20)
+    while (($cho.Count -or $chay.Count) -and (Get-Date) -lt $het) {
+        while ($cho.Count -and $chay.Count -lt 4) {
+            $k = $cho.Dequeue(); $n++; $out = Join-Path $Work "pnp_$n.txt"
+            try {
+                $q = Start-Process -FilePath pnputil.exe -ArgumentList '/add-driver', "`"$k`"", '/install' -PassThru -NoNewWindow -RedirectStandardOutput $out
+                $null = $q.Handle; $chay += [pscustomobject]@{ Proc = $q; Inf = $k; Out = $out }
+            } catch {}
+        }
+        Start-Sleep -Milliseconds 300
+        foreach ($y in @($chay | Where-Object { $_.Proc.HasExited })) {
+            $rc = $y.Proc.ExitCode
+            try { Add-Content -LiteralPath $LogFile -Value (Get-Content -LiteralPath $y.Out -Raw) -Encoding UTF8 } catch {}
+            if ($rc -eq 3010 -or $rc -eq 1641) { $script:NeedReboot = $true }
+            if ($rc -in 0, 259, 3010, 1641) { Log "     Xong $($jobs[$y.Inf])" } else { Log "     $($jobs[$y.Inf]) chua duoc, lat nua cai rieng (ma $rc)" }
+        }
+        $chay = @($chay | Where-Object { -not $_.Proc.HasExited })
+    }
+    Start-Sleep -Seconds 2
+    $loi = @{}; foreach ($d in @(Get-MissingDevice)) { $loi[$d.Id] = 1 }
+    foreach ($x in $Pairs) {
+        if ($own.ContainsKey($x.Dev.Id) -and -not $loi.ContainsKey($x.Dev.Id)) {
+            $script:Source[$x.Dev.Id] = 'Microsoft Update Catalog'
+            Log "  [$($x.Dev.Name)] => DA NHAN DRIVER" 'Green'
+        } else { $x.Dev }
+    }
 }
 
 function Install-FromCatalog($Dev) {
@@ -1004,13 +1066,20 @@ function Install-Round([scriptblock]$Action) {
 $CatalogRound = {
     param($todo)
     Start-SearchAhead $todo
-    Start-DownloadAhead @(foreach ($d in $todo) {
+    $dau = @(foreach ($d in $todo) {
         foreach ($id in @(Get-SearchId $d)) {
             $c = @(Select-Candidate @(Search-Catalog $id))
-            if ($c.Count) { $c[0]; break }
+            if ($c.Count) { [pscustomobject]@{ Dev = $d; Guid = $c[0].Guid; Goi = $c[0] }; break }
         }
     })
-    foreach ($d in $todo) { Install-FromCatalog $d }
+    Start-DownloadAhead @($dau | ForEach-Object { $_.Goi })
+    $con = @{}; foreach ($d in $todo) { $con[$d.Id] = 1 }
+    if ($dau.Count -gt 1) {
+        foreach ($x in $dau) { $con.Remove($x.Dev.Id) }
+        foreach ($d in @(Install-Together $dau)) { $con[$d.Id] = 1 }
+        if ($con.Count -and -not (Test-Internet)) { [void](Wait-Internet) }     # vua cai card mang
+    }
+    foreach ($d in $todo) { if ($con.ContainsKey($d.Id)) { Install-FromCatalog $d } }
 }
 
 # ================= CHAY =================
