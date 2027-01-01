@@ -58,7 +58,7 @@ $Apps = @(
     [pscustomobject]@{ Name = 'DiskGenius Free'; Chay = 'DiskGenius.exe'; Ky = 'Yizhishu|Eassos'; Trang = 'DGEng(\d{6,})_x64\.zip'; Page = 'https://www.diskgenius.com/download.php'
         Url = 'https://www.diskgenius.com/dyna_download/?software=DGEng{0}_x{1}.zip'; Ver = '6301909'; Hoi = $true; Note = 'chia o' }
     [pscustomobject]@{ Name = 'Hard Disk Sentinel'; Chay = 'HDSentinel.exe'; Ky = 'Janos Mathe|H\.D\.S\.'; Trang = 'Portable\s+v(\d+(?:\.\d+)+)'; Page = 'https://www.hdsentinel.com/download.php'
-        Url = 'https://www.hdsentinel.com/hdsentinel_pro_portable.zip'; Ver = '6.40'; Note = 'suc khoe o cung'; Nhac = 'Thoat bang File > Exit de tu xoa.' }
+        Url = 'https://www.hdsentinel.com/hdsentinel_pro_portable.zip'; Ver = '6.40'; Note = 'suc khoe o cung'; Nhac = 'Thoat bang File > Exit de tu xoa.'; Hien = $true }
     # Goi: ten file zip. Hang khong ky so, nen doi chieu ma SHA-256 trong kho winget cua Microsoft; Sha la ban du phong (32-bit, 64-bit)
     [pscustomobject]@{ Name = 'BatteryInfoView'; Chay = 'BatteryInfoView.exe'; Goi = 'manifests/n/NirSoft/BatteryInfoView'; Id = 'NirSoft.BatteryInfoView'; Page = 'https://www.nirsoft.net/utils/battery_information_view.html'
         Url = $(if ($Is64) { 'https://www.nirsoft.net/utils/batteryinfoview-x64.zip' } else { 'https://www.nirsoft.net/utils/batteryinfoview.zip' }); Ver = '1.27'
@@ -537,6 +537,49 @@ function Get-Portable($App, [string]$Dir) {
     return (Join-Path $Dir $exe.Name)
 }
 
+function Test-CuaSo([string]$Exe, [int]$Ma) {
+    # Chuong trinh da co cua so lon hien tren man hinh chua (cua so an, icon goc man hinh thi khong tinh)
+    if (-not ('TuanDuong.CuaSo' -as [type])) {
+        Add-Type -ErrorAction Stop -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace TuanDuong {
+  public static class CuaSo {
+    delegate bool Goi(IntPtr h, IntPtr l);
+    [StructLayout(LayoutKind.Sequential)] struct O { public int A, B, C, D; }
+    [DllImport("user32.dll")] static extern bool EnumWindows(Goi g, IntPtr l);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out O o);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+    public static bool Co(int[] ds) {
+      bool co = false;
+      EnumWindows(delegate(IntPtr h, IntPtr l) {
+        uint p; O o; GetWindowThreadProcessId(h, out p);
+        if (Array.IndexOf(ds, (int)p) >= 0 && IsWindowVisible(h) && !IsIconic(h) && GetWindowRect(h, out o) && o.C - o.A > 450 && o.D - o.B > 300) { co = true; return false; }
+        return true;
+      }, IntPtr.Zero);
+      return co;
+    }
+  }
+}
+'@
+    }
+    $id = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Id -eq $Ma -or $_.Path -eq $Exe } | ForEach-Object { [int]$_.Id })
+    return ($id.Count -gt 0 -and [TuanDuong.CuaSo]::Co([int[]]$id))
+}
+
+function Show-CuaSo([string]$Exe, $P) {
+    # HDSentinel co luc chi nam o goc man hinh. Mo lai file .exe khi no dang chay thi no tu hien cua so chinh
+    for ($i = 1; $i -le 20; $i++) {
+        Start-Sleep -Seconds 2
+        if ($P.HasExited) { return }
+        $co = $false; try { $co = Test-CuaSo $Exe $P.Id } catch { if ($i -eq 4) { Start-Process $Exe -WorkingDirectory (Split-Path $Exe); return } }
+        if ($co) { return }
+        if ($i -in 4, 10, 16) { Start-Process $Exe -WorkingDirectory (Split-Path $Exe) }
+    }
+}
+
 function Start-Portable($App) {
     if ($App.Hoi) {
         Log '     Sua thang o cung: sao luu, cam sac, tat BitLocker truoc.' 'Yellow'
@@ -562,6 +605,7 @@ function Start-Portable($App) {
     $cmd = "Wait-Process -Id $($p.Id) -ErrorAction SilentlyContinue; while (@(Get-Process -ErrorAction SilentlyContinue | Where-Object { `$_.Path -and `$_.Path.StartsWith('$q', 'OrdinalIgnoreCase') }).Count) { Start-Sleep -Seconds 2 }; for (`$i = 0; `$i -lt 60 -and (Test-Path -LiteralPath '$q'); `$i++) { Start-Sleep -Seconds 2; Remove-Item -LiteralPath '$q' -Recurse -Force -ErrorAction SilentlyContinue }; Remove-Item (Join-Path `$env:SystemRoot 'Temp\cpuz*') -Recurse -Force -ErrorAction SilentlyContinue; " +
         "if (-not (Test-Path -LiteralPath '$q')) { Remove-ItemProperty '$ro' -Name '$id' -ErrorAction SilentlyContinue }"
     Start-Process "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -WindowStyle Hidden -WorkingDirectory "$env:SystemRoot" -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "`"$cmd`""
+    if ($App.Hien) { Show-CuaSo $exe $p }
     return "Da mo $($App.Name) $($script:BanChay), tat chuong trinh thi tu xoa"
 }
 
