@@ -31,46 +31,46 @@ $Apps = @(
     [pscustomobject]@{ Name = 'Zalo'; File = 'ZaloSetup.exe'; Arg = '/S'; Ky = 'VNG|Zalo'; Reg = '^Zalo( |$)'; Winget = 'VNGCorp.Zalo'; Page = 'https://zalo.me/pc'
         Url = @('https://zalo.me/download/zalo-pc?utm=90000'); Note = '' }
     [pscustomobject]@{ Name = 'Google Chrome'; File = 'GoogleChrome.msi'; Arg = ''; Ky = 'Google'; Reg = '^Google Chrome$'; Winget = 'Google.Chrome'; Page = 'https://www.google.com/chrome/'
-        Url = @($(if ($Is64) { 'https://dl.google.com/chrome/install/googlechromestandaloneenterprise64.msi' } else { 'https://dl.google.com/chrome/install/googlechromestandaloneenterprise.msi' })); Note = 'giao dien tieng Viet'; Vi = $true }
+        Url = @($(if ($Is64) { 'https://dl.google.com/chrome/install/googlechromestandaloneenterprise64.msi' } else { 'https://dl.google.com/chrome/install/googlechromestandaloneenterprise.msi' })); Note = 'tieng Viet'; Vi = $true }
     [pscustomobject]@{ Name = 'Zoom'; File = 'ZoomInstaller.msi'; Arg = ''; Ky = 'Zoom'; Reg = '^Zoom( Workplace)?( \(|$)'; Winget = 'Zoom.Zoom'; Page = 'https://zoom.us/download'
         Url = @($(if ($Is64) { 'https://zoom.us/client/latest/ZoomInstallerFull.msi?archType=x64' } else { 'https://zoom.us/client/latest/ZoomInstallerFull.msi' })); Note = '' }
     [pscustomobject]@{ Name = 'TreeSize Free'; File = 'TreeSizeFreeSetup.exe'; Arg = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-'; Ky = 'JAM Software'; Reg = '^TreeSize Free'; Winget = 'JAMSoftware.TreeSize.Free'; Page = 'https://www.jam-software.com/treesize_free'
-        Url = @($(if ($Is64) { 'https://downloads.jam-software.de/treesize_free/TreeSizeFreeSetup.exe' } else { 'https://downloads.jam-software.de/treesize_free/TreeSizeFreeSetup_x86.exe' })); Note = 'mien phi cho ca nhan, may cong ty can mua ban quyen' }
+        Url = @($(if ($Is64) { 'https://downloads.jam-software.de/treesize_free/TreeSizeFreeSetup.exe' } else { 'https://downloads.jam-software.de/treesize_free/TreeSizeFreeSetup_x86.exe' })); Note = 'free ca nhan' }
     [pscustomobject]@{ Name = 'WinRAR'; File = 'WinRAR-Setup.exe'; Arg = '-s1'; Ky = 'win\.rar|RARLAB'; Reg = '^WinRAR'; Winget = 'RARLab.WinRAR'; Page = 'https://www.rarlab.com/download.htm'
-        Tim = $(if ($Is64) { '/rar/winrar-x64-(\d+)\.exe' } else { '' }); Url = @(); Note = 'dung thu 40 ngay, sau do can mua ban quyen' }
+        Tim = $(if ($Is64) { '/rar/winrar-x64-(\d+)\.exe' } else { '' }); Url = @(); Note = 'dung thu 40 ngay' }
     [pscustomobject]@{ Name = 'Coc Coc'; File = 'CocCocSetup.exe'; Arg = '/silent /install'; Ky = 'Coc ?Coc|C\u1ED1c C\u1ED1c|C\u1ED0C C\u1ED0C'; Reg = '^(Coc ?Coc|C\u1ED1c C\u1ED1c|CocCoc)'; Winget = ''; Page = 'https://coccoc.com/download'
         Url = @($(if ($Is64) { 'https://files.coccoc.com/browser/x64/coccoc_standalone_vi.exe'; 'https://files2.coccoc.com/browser/x64/coccoc_vi_machine.exe'; 'https://files.coccoc.com/browser/x64/coccoc_standalone_en.exe' })); Note = '' }
     [pscustomobject]@{ Name = 'UltraViewer'; File = 'UltraViewer_setup_vi.exe'; Arg = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-'; Ky = 'DUC ?FABULOUS|ULTRALAB|UltraViewer'; Reg = '^UltraViewer'; Winget = 'DucFabulous.UltraViewer'; Page = 'https://www.ultraviewer.net/vi/download.html'
-        Tim = 'https://dl2\.ultraviewer\.net/UltraViewer_setup_(\d+(?:\.\d+){1,2})_vi\.exe'; Url = @('https://www.ultraviewer.net/vi/UltraViewer_setup_6.6_vi.exe'); Note = 'dieu khien may tu xa' }
+        Tim = 'https://dl2\.ultraviewer\.net/UltraViewer_setup_(\d+(?:\.\d+){1,2})_vi\.exe'; Url = @('https://www.ultraviewer.net/vi/UltraViewer_setup_6.6_vi.exe'); Note = '' }
     # Van: dau van tay chung chi cua tac gia (chung chi tu tao nen Windows khong tu tin). Link nay luon la ban moi nhat
     [pscustomobject]@{ Name = 'EVKey'; File = 'EVKey.zip'; Van = 'C4E3FD8A564EECAC05A551EB5E06D6703A12E233'; Ky = 'LamQuangMinh'; Thu = 'EvKey'; Exe = $EvExe; Page = 'https://evkeyvn.com/'
-        Url = 'https://github.com/lamquangminh/EVKey/releases/download/Release/EVKey.zip'; Note = 'bo go tieng Viet, chay cung Windows bang quyen admin' }
+        Url = 'https://github.com/lamquangminh/EVKey/releases/download/Release/EVKey.zip'; Note = 'chay cung Windows' }
     # Kho: goi zip chay khong can cai; link va ma SHA-256 ban moi nhat lay tu kho winget cua Microsoft, Url / Sha la ban du phong
     [pscustomobject]@{ Name = 'Update Time'; File = 'UpdateTime.zip'; Kho = 'manifests/s/sordum/UpdateTime'; Id = 'sordum.UpdateTime'; Host = 'www.sordum.org'
         Thu = 'UpdateTime'; Exe = $(if ($Is64) { 'UpdateTime_x64.exe' } else { 'UpdateTime.exe' }); Page = 'https://www.sordum.org/downloads/?st-update-time'
-        Url = 'https://www.sordum.org/files/download/update-time/UpdateTime.zip'; Sha = 'BC0719862B441F34B4E54B120986DAC324C32D68D38E4EB9A8BDD36E3ED6F855'; Khoi = '/U /W:360'; Note = 'chinh dung ngay gio, tu chay cung Windows' }
+        Url = 'https://www.sordum.org/files/download/update-time/UpdateTime.zip'; Sha = 'BC0719862B441F34B4E54B120986DAC324C32D68D38E4EB9A8BDD36E3ED6F855'; Khoi = '/U /W:360'; Note = 'chay cung Windows' }
     # Chay: ban portable, tai ve chay luon, tat di thi tu xoa. Tim: so phien ban va ma SHA-256 trong bang cua hang; Ver / Sha la ban du phong
     [pscustomobject]@{ Name = 'CPU-Z'; Chay = 'cpuz_x{0}.exe'; Ky = 'CPUID|Microsoft Windows Hardware Compatibility Publisher'; Tim = 'cpu-z_(\d+(?:\.\d+)+)-en\.zip\s*:\s*([0-9A-Fa-f]{64})'; Page = 'https://www.cpuid.com/softwares/cpu-z.html'
-        Url = 'https://download.cpuid.com/cpu-z/cpu-z_{0}-en.zip'; Ver = '3.02.1'; Sha = 'EED42DAB7B8BD8A9B27AB7AEDF4AB14D313BD6C9BBEED370B2EB0555B34FAF18'; Note = 'xem CPU, RAM, mainboard' }
+        Url = 'https://download.cpuid.com/cpu-z/cpu-z_{0}-en.zip'; Ver = '3.02.1'; Sha = 'EED42DAB7B8BD8A9B27AB7AEDF4AB14D313BD6C9BBEED370B2EB0555B34FAF18'; Note = '' }
     [pscustomobject]@{ Name = 'HWMonitor'; Chay = 'HWMonitor_x{0}.exe'; Ky = 'CPUID|Microsoft Windows Hardware Compatibility Publisher'; Tim = 'hwmonitor_(\d+(?:\.\d+)+)\.zip\s*:\s*([0-9A-Fa-f]{64})'; Page = 'https://www.cpuid.com/softwares/hwmonitor.html'
-        Url = 'https://download.cpuid.com/hwmonitor/hwmonitor_{0}.zip'; Ver = '1.69'; Sha = '496EF0AC85ACBBB659B683B20603A8962AE6CB016F90DBE6ADBEC11A8EC41982'; Note = 'xem nhiet do, dien ap, quat' }
+        Url = 'https://download.cpuid.com/hwmonitor/hwmonitor_{0}.zip'; Ver = '1.69'; Sha = '496EF0AC85ACBBB659B683B20603A8962AE6CB016F90DBE6ADBEC11A8EC41982'; Note = 'nhiet do' }
     # Trang: lay so ban moi nhat trong link tai cua trang hang. Hoi: canh bao truoc khi chay, vi chuong trinh sua thang o cung
     [pscustomobject]@{ Name = 'DiskGenius Free'; Chay = 'DiskGenius.exe'; Ky = 'Yizhishu|Eassos'; Trang = 'DGEng(\d{6,})_x64\.zip'; Page = 'https://www.diskgenius.com/download.php'
-        Url = 'https://www.diskgenius.com/dyna_download/?software=DGEng{0}_x{1}.zip'; Ver = '6301909'; Hoi = $true; Note = 'chia, tang giam phan vung, sao chep o cung' }
+        Url = 'https://www.diskgenius.com/dyna_download/?software=DGEng{0}_x{1}.zip'; Ver = '6301909'; Hoi = $true; Note = 'chia o' }
     [pscustomobject]@{ Name = 'Hard Disk Sentinel'; Chay = 'HDSentinel.exe'; Ky = 'Janos Mathe|H\.D\.S\.'; Trang = 'Portable\s+v(\d+(?:\.\d+)+)'; Page = 'https://www.hdsentinel.com/download.php'
-        Url = 'https://www.hdsentinel.com/hdsentinel_pro_portable.zip'; Ver = '6.40'; Note = 'xem suc khoe o cung, SSD; ban dung thu'; Nhac = 'Xem xong thi thoat han bang File > Exit. Bam X co the chi an xuong goc man hinh, khi do chua tu xoa.' }
+        Url = 'https://www.hdsentinel.com/hdsentinel_pro_portable.zip'; Ver = '6.40'; Note = 'suc khoe o cung'; Nhac = 'Thoat bang File > Exit de tu xoa.' }
     # Goi: ten file zip. Hang khong ky so, nen doi chieu ma SHA-256 trong kho winget cua Microsoft; Sha la ban du phong (32-bit, 64-bit)
     [pscustomobject]@{ Name = 'BatteryInfoView'; Chay = 'BatteryInfoView.exe'; Goi = 'manifests/n/NirSoft/BatteryInfoView'; Id = 'NirSoft.BatteryInfoView'; Page = 'https://www.nirsoft.net/utils/battery_information_view.html'
         Url = $(if ($Is64) { 'https://www.nirsoft.net/utils/batteryinfoview-x64.zip' } else { 'https://www.nirsoft.net/utils/batteryinfoview.zip' }); Ver = '1.27'
-        Sha = $(if ($Is64) { 'A01A2DFAE2B136ADE4EFE88B36993256B6121DB0F797A827C2B8EEA16105246F' } else { 'BE98EE432621656CE6041C962964C3E27E998CABD25B535F1102523110538AF7' }); Note = 'xem do chai pin, so lan sac laptop' }
+        Sha = $(if ($Is64) { 'A01A2DFAE2B136ADE4EFE88B36993256B6121DB0F797A827C2B8EEA16105246F' } else { 'BE98EE432621656CE6041C962964C3E27E998CABD25B535F1102523110538AF7' }); Note = 'chai pin' }
     # Thanh phan Windows, cai bang DISM (Windows 11 tu 26H1 dung bo cai rieng cua Microsoft, xem Install-Net35)
-    [pscustomobject]@{ Name = '.NET Framework 3.5'; Net35 = $true; Ky = 'O=Microsoft Corporation'; Page = 'https://learn.microsoft.com/dotnet/framework/install/dotnet-35-windows-11'; Note = 'gom ca 2.0 va 3.0, cho phan mem cu' }
+    [pscustomobject]@{ Name = '.NET Framework 3.5'; Net35 = $true; Ky = 'O=Microsoft Corporation'; Page = 'https://learn.microsoft.com/dotnet/framework/install/dotnet-35-windows-11'; Note = '' }
     # Odt: ma san pham trong bo cai Office cua Microsoft (Office Deployment Tool), xem Install-Office. Chi cai, khong kich hoat thay
     [pscustomobject]@{ Name = 'Office Home and Business 2024'; Odt = 'HomeBusiness2024Retail'; File = 'setup.exe'; Ky = 'O=Microsoft Corporation'; Page = 'https://setup.office.com/'
-        Url = @('https://officecdn.microsoft.com/pr/wsus/setup.exe'); Note = 'can key ban quyen' }
+        Url = @('https://officecdn.microsoft.com/pr/wsus/setup.exe'); Note = 'can key' }
     # Lenh: file .ps1 cua bo cong cu, chay trong cua so rieng, xep cuoi de khong tranh nhau voi bo cai khac
-    [pscustomobject]@{ Name = 'ONLYOFFICE'; Lenh = 'office.ps1'; Reg = '^ONLYOFFICE'; Page = 'https://www.onlyoffice.com/download-desktop.aspx'; Note = 'cai moi, tieng Viet, kem bo HienLe' }
-    [pscustomobject]@{ Name = 'Tinh chinh ONLYOFFICE da cai san'; Lenh = 'cai.ps1'; Can = $true; Reg = '^ONLYOFFICE'; Page = 'https://www.onlyoffice.com/download-desktop.aspx'; Note = 'chi them bo HienLe' }
+    [pscustomobject]@{ Name = 'ONLYOFFICE'; Lenh = 'office.ps1'; Reg = '^ONLYOFFICE'; Page = 'https://www.onlyoffice.com/download-desktop.aspx'; Note = 'kem bo HienLe' }
+    [pscustomobject]@{ Name = 'Tinh chinh ONLYOFFICE da cai san'; Lenh = 'cai.ps1'; Can = $true; Reg = '^ONLYOFFICE'; Page = 'https://www.onlyoffice.com/download-desktop.aspx'; Note = '' }
 )
 
 function Get-ErrWhy([string]$Text) {
@@ -520,12 +520,12 @@ function Get-Portable($App, [string]$Dir) {
             if ("$($k.Status)" -eq 'Valid') { continue }
             if ("$($k.Status)" -eq 'NotSigned') { $la++; continue }
             # Chuong trinh phu co chu ky khong hop le (het han, khong ro nguon): bo rieng file do, chuong trinh chinh van chay
-            if ($f.Extension -eq '.exe') { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop; Log "     Bo file phu $($f.Name): chu ky khong hop le ($($k.Status)). $($App.Chay) van chay binh thuong."; continue }
+            if ($f.Extension -eq '.exe') { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop; Log "     Bo file phu $($f.Name) ($($k.Status))."; continue }
             if ("$($k.Status)" -ne 'HashMismatch') { $la++; continue }
         }
         if ("$($k.Status)" -ne 'Valid' -or "$($k.SignerCertificate.Subject)" -notmatch $App.Ky) { Log "     $($f.Name) khong co chu ky hop le cua hang ($($k.Status)), khong chay." 'Red'; Why 'goi tai ve co the da bi cai them ma doc. Dung tai tay, thu lai sau vai ngay.'; $script:Doc = $true; return '' }
     }
-    if ($App.Trang) { Log "     $($App.Chay) co chu ky so hop le cua hang."; if ($la) { Log "     $la thu vien di kem hang khong ky so (binh thuong), goi tai thang tu trang cua hang." } } elseif ($App.Goi) { Log '     Ma SHA-256 khop voi kho cua Microsoft.' } else { Log "     Ma SHA-256 va chu ky so hop le." }
+    if ($App.Trang) { Log "     $($App.Chay) co chu ky so hop le cua hang." } elseif ($App.Goi) { Log '     Ma SHA-256 khop voi kho cua Microsoft.' } else { Log "     Ma SHA-256 va chu ky so hop le." }
     $bit = '32'; if ($Is64) { $bit = '64' }
     $ds = @(Get-ChildItem -LiteralPath $tmp -Recurse -File -Filter '*.exe')
     $exe = @(@($ds | Where-Object { $_.Name -eq ($App.Chay -f $bit) }) + @($ds | Where-Object { $_.Name -match "$bit\.exe`$" }) + $(if ($ds.Count -eq 1) { $ds }) | Where-Object { $_ })[0]
@@ -538,10 +538,8 @@ function Get-Portable($App, [string]$Dir) {
 
 function Start-Portable($App) {
     if ($App.Hoi) {
-        Log '     CHU Y: chuong trinh nay sua thang o cung, lam sai la mat du lieu.' 'Yellow'
-        Log '     - Sao luu du lieu quan trong truoc. Laptop thi cam sac, khong tat may giua chung.'
-        Log '     - O dang ma hoa BitLocker thi tat BitLocker xong (muc 9 menu chinh) roi moi chia o.'
-        if ("$(Read-Host '     Go C roi Enter de chay, Enter de bo qua')".Trim() -ne 'C') { return 'Khong chay, ban da bo qua' }
+        Log '     Sua thang o cung: sao luu, cam sac, tat BitLocker truoc.' 'Yellow'
+        if ("$(Read-Host '     C = chay, Enter = bo qua')".Trim() -ne 'C') { return 'Khong chay, ban da bo qua' }
     }
     # Thu muc con sot lai tu lan truoc (may tat ngang), khong co gi dang chay ben trong thi xoa duoc
     $run = @(Get-Process -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Path)" } | Where-Object { $_ })
@@ -638,7 +636,7 @@ function Show-Picker($List) {
         $l = New-Object Windows.Forms.Label; $l.Text = 'Tich phan mem can cai (luon lay ban moi nhat tu trang chinh hang):'; $l.AutoSize = $true; $l.Location = New-Object Drawing.Point(20, 16); $f.Controls.Add($l)
         $box = @(); $y = 50
         foreach ($a in $List) {
-            $c = New-Object Windows.Forms.CheckBox; $c.Text = $a.Text; $c.Location = New-Object Drawing.Point(28, $y); $c.Size = New-Object Drawing.Size(670, 30); $f.Controls.Add($c); $box += $c; $y += 32
+            $c = New-Object Windows.Forms.CheckBox; $c.Text = $a.Text; $c.Location = New-Object Drawing.Point(28, $y); $c.Size = New-Object Drawing.Size(670, 30); $c.AutoEllipsis = $true; $f.Controls.Add($c); $box += $c; $y += 32
         }
         $x = 20
         foreach ($b in @(@('Tai va cai dat', 'OK', 170), @('Chi tai ve Desktop', 'Yes', 180), @('Tinh chinh Windows', 'Retry', 180), @('Thoat', 'Cancel', 110))) {
@@ -657,7 +655,7 @@ function Main {
     Write-Host '=== TAI PHAN MEM - May tinh Tuan Duong ===' -ForegroundColor Cyan
     if ([Environment]::OSVersion.Version.Build -lt 10240) { Log 'Chi ho tro Windows 10 va 11.' 'Red'; return }
     $list = @(foreach ($a in $Apps) {
-        $v = Get-Installed $a; $t = $a.Name; if ($a.Chay) { $t += '  -  chay ngay, khong cai, tat la tu xoa' } elseif ($a.Can) { if (-not $v) { $t += '  -  may chua co ONLYOFFICE' } } elseif ($v) { $t += "  -  dang co $v" } else { $t += '  -  chua cai' }; if ($a.Note) { $t += "  ($($a.Note))" }
+        $v = Get-Installed $a; $t = $a.Name; if ($a.Chay) { $t += '  -  portable' } elseif ($a.Can) { if (-not $v) { $t += '  -  may chua co ONLYOFFICE' } } elseif ($v) { $t += "  -  dang co $v" } else { $t += '  -  chua cai' }; if ($a.Note) { $t += "  ($($a.Note))" }
         [pscustomobject]@{ App = $a; Text = $t }
     })
     $r = Show-Picker $list
