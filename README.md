@@ -49,6 +49,7 @@ Lệnh này mở **menu chính**. Gõ số rồi Enter, mỗi mục chạy trong
 | 7 | Sửa lỗi máy in, cài driver máy in, tải và khôi phục 3 file Spooler | `irm https://tuanduongpc.com/i/mayin \| iex` |
 | 8 | Sửa lỗi chia sẻ thư mục qua mạng LAN | `irm https://tuanduongpc.com/i/lan \| iex` |
 | 9 | Tắt BitLocker / mã hóa ổ đĩa | `irm https://tuanduongpc.com/i/bitlocker \| iex` |
+| 10 | Kiểm tra sức khỏe máy: ổ cứng, pin, VGA, nhật ký lỗi, file dump; xuất báo cáo HTML | `irm https://tuanduongpc.com/i/test \| iex` |
 
 Mục 3: quét thiết bị thiếu driver, tải song song từ Microsoft Update Catalog (tra theo Hardware ID, kiểm tra mã băm), Windows Update chỉ chạy khi vẫn còn thiếu. Phần còn thiếu có liên kết hãng trong báo cáo trên Desktop. Cuối cùng cài driver và phần mềm audio (Dell, Lenovo, ASUS lấy bản của hãng).
 

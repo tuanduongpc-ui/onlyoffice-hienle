@@ -1214,7 +1214,8 @@ function Show-Menu {
         @('tool.ps1',      'Cai phan mem (Zalo, Chrome, Zoom, WinRAR, ONLYOFFICE...)', ''),
         @('mayin.ps1',     'Sua loi may in (cai driver may in: muc 2)', ''),
         @('lan.ps1',       'Sua loi chia se thu muc qua mang LAN (0x80070035, 0x800704f8, khong co quyen truy cap)', ''),
-        @('bitlocker.ps1', 'Tat BitLocker / ma hoa tat ca o dia (ke ca khi dang ma hoa do)', '')
+        @('bitlocker.ps1', 'Tat BitLocker / ma hoa tat ca o dia (ke ca khi dang ma hoa do)', ''),
+        @('test.ps1',      'Kiem tra suc khoe may: o cung, pin, VGA, nhat ky loi, file dump (xuat bao cao)', '')
     )
     $tin = ''
     while ($true) {
@@ -1228,7 +1229,7 @@ function Show-Menu {
         if ($tin) { Write-Host "  $tin" -ForegroundColor Green }
         $a = "$(Read-Host '  Go so roi Enter')".Trim()
         if ($a -eq '0') { return }
-        if ($a -notmatch '^[1-9]$') { $tin = ''; continue }
+        if ($a -notmatch '^([1-9]|10)$') { $tin = ''; continue }
         $m = $Muc[[int]$a - 1]
         if ($a -eq '2') {
             Write-Host ''
