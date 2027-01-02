@@ -432,36 +432,35 @@ function Save-Goc($G, [string]$To) {
     }
     throw $loi
 }
-function Find-TrongMay([string]$Name) {
+function Find-TrongMay([string]$Name, [string]$Ma = '', [switch]$ChiSxs) {
     # Ban goc co san trong may: file dang dung, hoac kho WinSxS cua Windows. Chi lay file con dung chu ky Microsoft
-    $ds = @(Join-Path $Sys $Name); $a = 'x86'; if ([Environment]::Is64BitOperatingSystem) { $a = 'a??64' }
-    $ds += @(Get-ChildItem -Path (Join-Path "$env:SystemRoot" "WinSxS\${a}_microsoft-windows-p*") -Directory -ErrorAction SilentlyContinue | ForEach-Object { Join-Path $_.FullName $Name } | Where-Object { Test-Path -LiteralPath $_ } | Sort-Object { [version]"0$(Get-Ver $_)" } -Descending)
+    # Ma: lay dung file trung ma SHA-256 nay truoc. ChiSxs: bo qua file dang dung trong System32
+    $ds = @(); if (-not $ChiSxs) { $ds = @(Join-Path $Sys $Name) }; $a = 'x86'; if ([Environment]::Is64BitOperatingSystem) { $a = 'a??64' }
+    $ds += @(Get-ChildItem -Path (Join-Path "$env:SystemRoot" "WinSxS\${a}_microsoft-windows-p*") -Directory -ErrorAction SilentlyContinue | ForEach-Object { Join-Path $_.FullName $Name } | Where-Object { Test-Path -LiteralPath $_ } | Sort-Object { $q = Get-Ver $_; if ($q) { [version]$q } else { [version]'0.0' } } -Descending)
+    if ($Ma) { $ds = @($ds | Where-Object { (Test-Path -LiteralPath $_) -and (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash -eq $Ma }) + $ds }
     foreach ($f in $ds) {
-        if (-not (Test-Path -LiteralPath $f) -or -not (Test-Sign $f)) { continue }
+        if (-not (Test-Path -LiteralPath $f) -or -not ((Test-Sign $f) -or ($Ma -and (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash -eq $Ma))) { continue }
         $v = @("$(Get-Ver $f)".Split('.')); if ($v.Count -lt 4) { continue }
         return [pscustomobject]@{ Name = $Name; Build = [int]$v[2]; Rev = [int]$v[3]; Sha = (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash; Size = 0; Url = ''; File = $f }
     }
 }
-function Get-Bo([string]$Dir, [switch]$KhopMay) {
-    # Lay du 3 file vao thu muc: tai tu Microsoft, khong duoc thi lay ban goc trong may. $null neu thieu mot file
-    # KhopMay: ban tai ve lech ma bam thi uu tien ban cung loai con dung chu ky trong may (dung khi thay file)
+function Get-Bo([string]$Dir, [switch]$KhoiPhuc) {
+    # Lay du 3 file vao thu muc, $null neu thieu mot file
+    # Tai ve: tai tu Microsoft, khong duoc moi lay trong may. KhoiPhuc: WinSxS trung ma truoc, khong co moi tai
     [void](New-Item -ItemType Directory -Path $Dir -Force); $ds = @()
     foreach ($n in $Files) {
-        $to = Join-Path $Dir $n; $ly = 'chua co ban nay trong bang tra'
-        try {
-            $g = @(Get-Goc $n)[-1]
-            if ($g) {
-                Save-Goc $g $to; $k = $null; if ($g.Lech -and $KhopMay) { $k = @(Find-TrongMay $n)[-1] }
-                if (-not $k) { $ds += $g; Log "  [x] $n  $($g.Build).$($g.Rev)  tai tu Microsoft" 'Green'; continue }
-                $ly = 'ban trong may con dung chu ky'
-            }
+        $to = Join-Path $Dir $n; $ly = 'chua co ban nay trong bang tra'; $g = $null; $k = $null
+        try { $g = @(Get-Goc $n)[-1] } catch { $ly = $_.Exception.Message; if ($_.Exception.InnerException) { $ly = $_.Exception.InnerException.Message } }
+        if ($KhoiPhuc) { $k = @(Find-TrongMay $n "$($g.Sha)" -ChiSxs)[-1]; if (-not $k) { Log "  ${n}: WinSxS khong co ban trung ma, tai tu Microsoft..." } }
+        if (-not $k -and $g) {
+            try { Save-Goc $g $to; $ds += $g; Log "  [x] $n  $($g.Build).$($g.Rev)  tai tu Microsoft" 'Green'; continue }
+            catch { $ly = $_.Exception.Message; if ($_.Exception.InnerException) { $ly = $_.Exception.InnerException.Message } }
         }
-        catch { $ly = $_.Exception.Message; if ($_.Exception.InnerException) { $ly = $_.Exception.InnerException.Message } }
-        Log "  ${n}: $ly. Lay ban goc co san trong Windows..."
-        $g = @(Find-TrongMay $n)[-1]
-        if (-not $g) { Log "  ${n}: khong lay duoc" 'Red'; Why 'khong tai duoc, va file trong may cung khong con dung chu ky Microsoft. Chay DISM /Online /Cleanup-Image /RestoreHealth, khoi dong lai roi thu lai.'; return $null }
-        try { Copy-Item -LiteralPath $g.File -Destination $to -Force -ErrorAction Stop } catch { Log "  ${n}: khong chep duoc: $($_.Exception.Message)" 'Red'; return $null }
-        $ds += $g; Log "  [x] $n  $($g.Build).$($g.Rev)  ban goc trong may, dung chu ky Microsoft" 'Green'
+        if (-not $k) { Log "  ${n}: $ly. Lay ban goc co san trong Windows..."; $k = @(Find-TrongMay $n)[-1] }
+        if (-not $k) { Log "  ${n}: khong lay duoc" 'Red'; Why 'khong tai duoc, va file trong may cung khong con dung chu ky Microsoft. Chay DISM /Online /Cleanup-Image /RestoreHealth, khoi dong lai roi thu lai.'; return $null }
+        try { Copy-Item -LiteralPath $k.File -Destination $to -Force -ErrorAction Stop } catch { Log "  ${n}: khong chep duoc: $($_.Exception.Message)" 'Red'; return $null }
+        $noi = 'WinSxS'; if ($k.File -eq (Join-Path $Sys $n)) { $noi = 'System32' }
+        $ds += $k; Log "  [x] $n  $($k.Build).$($k.Rev)  ban goc trong $noi, trung ma" 'Green'
     }
     return $ds
 }
@@ -482,7 +481,7 @@ function Restore-Spooler {
     $xau = @($Files | Where-Object { -not (Test-Sign (Join-Path $Sys $_)) })
     $tam = Join-Path $env:TEMP "TuanDuong-Spooler-$PID"
     Log 'Lay ban goc de doi chieu...' 'Cyan'
-    $ds = @(Get-Bo $tam -KhopMay | Where-Object { $_ })
+    $ds = @(Get-Bo $tam -KhoiPhuc | Where-Object { $_ })
     try {
         if ($ds.Count -ne 3) {
             if (-not $xau.Count) { Log 'Ca 3 file tren may deu nguyen ven, dung chu ky Microsoft. Khong can thay.' 'Green'; [void]@(Restart-Spooler $false); return }
@@ -492,10 +491,9 @@ function Restore-Spooler {
         foreach ($g in $ds) {
             $cu = Join-Path $Sys $g.Name; $moi = Join-Path $tam $g.Name; $h = ''; if (Test-Path -LiteralPath $cu) { $h = (Get-FileHash -LiteralPath $cu -Algorithm SHA256).Hash }
             if ($h -eq $g.Sha) { Log "  $($g.Name): giong ban goc cua Microsoft." 'Green'; continue }
-            if (-not (Test-Sign $moi) -and -not ($g.Lech -and $xau -contains $g.Name)) {
-                if ($xau -contains $g.Name) { Log "  $($g.Name): file tren may bi hong, nhung ban tai ve khong khop ban cap nhat cua may nen khong thay." 'Red'; Why 'chay lenh nay roi thu lai: DISM /Online /Cleanup-Image /RestoreHealth'; return }
-                Log "  $($g.Name): file tren may dung chu ky Microsoft, giu nguyen." 'Green'; continue
-            }
+            # File dang dung con chu ky Microsoft va khong cu hon ban goc: khong thay, tranh ha cap hoac tron ban
+            $v = $null; try { $v = [version](Get-Ver $cu) } catch {}
+            if ($xau -notcontains $g.Name -and $v -and $v -ge [version]"10.0.$($g.Build).$($g.Rev)") { Log "  $($g.Name): file tren may $v con dung chu ky Microsoft, giu nguyen." 'Green'; continue }
             Log "  $($g.Name): $(Get-Ver $cu) -> 10.0.$($g.Build).$($g.Rev), can thay." 'Yellow'; $thay += $g
         }
         if (-not $thay.Count) { Log 'Khong co file nao can thay.' 'Green'; [void]@(Restart-Spooler $false); return }
