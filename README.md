@@ -43,7 +43,7 @@ Lệnh này mở **menu chính**. Gõ số rồi Enter, mỗi mục chạy trong
 | 1 | Cấu hình Windows Update | `irm https://tuanduongpc.com/i/update \| iex` |
 | 2 | Driver chính hãng: Enter = máy tính (Dell, HP, Lenovo…), P = máy in | `irm https://tuanduongpc.com/i/hang \| iex`, `irm https://tuanduongpc.com/i/inan \| iex` |
 | 3 | Driver thiếu + cập nhật driver đang có + Wi-Fi, Bluetooth + audio | (chỉ có trong menu) |
-| 4 | Chỉ Wi-Fi và Bluetooth | `irm https://tuanduongpc.com/i/wifi \| iex` |
+| 4 | Chỉ Wi-Fi và Bluetooth; G = tạo gói driver Wi-Fi vào USB | `irm https://tuanduongpc.com/i/wifi \| iex`, `irm https://tuanduongpc.com/i/goiwifi \| iex` |
 | 5 | Tinh chỉnh Windows 10/11 | `irm https://tuanduongpc.com/i/tinhchinh \| iex` |
 | 6 | Cài phần mềm, gồm ONLYOFFICE | `irm https://tuanduongpc.com/i/tool \| iex` |
 | 7 | Sửa lỗi máy in, cài driver máy in, tải và khôi phục 3 file Spooler | `irm https://tuanduongpc.com/i/mayin \| iex` |
@@ -67,6 +67,14 @@ Dell, Lenovo, ASUS: lấy driver audio từ hãng. Hãng khác: Windows Update r
 ```powershell
 irm https://tuanduongpc.com/i/wifi | iex
 ```
+
+## Gói driver Wi-Fi cho máy chưa có mạng
+
+```powershell
+irm https://tuanduongpc.com/i/goiwifi | iex
+```
+
+Chạy trên máy **có mạng**, chọn USB. Lệnh tải driver Wi-Fi mới nhất từ Microsoft Update Catalog cho Windows 10 và 11 (Intel, Realtek, MediaTek, Qualcomm, từ Wi-Fi 5 tới Wi-Fi 7, và USB Wi-Fi Realtek), kiểm tra mã băm rồi giải nén vào thư mục `DriverWifi`. Cắm USB vào máy chưa có mạng, bấm đúp `CaiWifi.bat`. File `DanhSach.txt` ghi chip nào có driver. Chạy lại lệnh để làm mới gói.
 
 ## Driver chính hãng cho máy Dell (Windows 10 / 11)
 

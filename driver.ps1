@@ -1209,7 +1209,7 @@ function Show-Menu {
         @('update.ps1',    'Cau hinh Windows Update (chi cho driver va Store)', ''),
         @('hang.ps1',      'Cai driver chinh hang: may tinh (Dell, HP, Lenovo, ASUS...) hoac may in (Canon, HP, Epson...)', ''),
         @('driver.ps1',    'Cai va cap nhat driver tu dong: driver thieu, driver dang co, Wi-Fi, Bluetooth, audio', "`$env:TD_MODE='tatca'; "),
-        @('wifi.ps1',      'Chi cap nhat Wi-Fi va Bluetooth', ''),
+        @('wifi.ps1',      'Chi cap nhat Wi-Fi va Bluetooth, hoac tao goi driver Wi-Fi vao USB', ''),
         @('tinhchinh.ps1', 'Tinh chinh Windows 10 / 11 sau khi cai', ''),
         @('tool.ps1',      'Cai phan mem (Zalo, Chrome, Zoom, WinRAR, ONLYOFFICE...)', ''),
         @('mayin.ps1',     'Sua loi may in (cai driver may in: muc 2)', ''),
@@ -1236,9 +1236,15 @@ function Show-Menu {
             $b = "$(Read-Host '  Chon')".Trim()
             if ($b -eq 'P') { $m = @('inan.ps1', 'Cai driver may in (Canon, HP, Epson, Pantum, Brother, Samsung)', '') } elseif ($b) { $tin = ''; continue }
         }
+        if ($a -eq '4') {
+            Write-Host ''
+            Write-Host '  Enter = cap nhat may nay      G = tao goi driver Wi-Fi vao USB (cho may chua co mang)      0 = quay lai' -ForegroundColor Cyan
+            $b = "$(Read-Host '  Chon')".Trim()
+            if ($b -eq 'G') { $m = @('goiwifi.ps1', 'Tao goi driver Wi-Fi vao USB', '') } elseif ($b) { $tin = ''; continue }
+        }
         try { Open-Window $m[0] $m[1] $m[2]; $tin = "Da mo muc $a trong cua so rieng. Co the chon tiep muc khac." }
         catch { $tin = "Khong mo duoc cua so moi: $($_.Exception.Message)" }
-        if ($a -in '2', '3', '4' -and $m[0] -ne 'inan.ps1') { $tin += ' Nen doi xong moi cai driver muc khac.' }
+        if ($a -in '2', '3', '4' -and $m[0] -notmatch '^(inan|goiwifi)') { $tin += ' Nen doi xong moi cai driver muc khac.' }
     }
 }
 
