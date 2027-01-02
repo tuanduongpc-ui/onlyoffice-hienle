@@ -44,17 +44,39 @@ namespace TuanDuong {
         return null;
       }
     }
-    // SMART cua o SATA, f = 0xD0 gia tri, 0xD1 nguong, chi doc
+    // SMART cua o SATA, f = 0xD0 gia tri, 0xD1 nguong, chi doc. Thu 4 duong vi moi driver o dia cho phep mot kieu
     public static byte[] Smart(int n, int f) {
       using (SafeFileHandle h = Mo(n)) {
         if (h.IsInvalid) return null;
+        int r; byte[] d;
         byte[] b = new byte[33]; D4(b, 0, 512); b[4] = (byte)f; b[5] = 1; b[6] = 1; b[7] = 0x4F; b[8] = 0xC2; b[9] = 0xA0; b[10] = 0xB0; b[12] = (byte)n;
-        byte[] o = new byte[528]; int r;
-        if (!DeviceIoControl(h, 0x7C088, b, b.Length, o, o.Length, out r, IntPtr.Zero) || r < 528 || o[4] != 0) return null;
-        byte[] d = new byte[512]; Array.Copy(o, 16, d, 0, 512);
-        int t = 0; foreach (byte x in d) t += x;
-        return (t & 255) == 0 && t > 0 ? d : null;
+        byte[] o = new byte[528];
+        if (DeviceIoControl(h, 0x7C088, b, b.Length, o, o.Length, out r, IntPtr.Zero) && o[4] == 0) { d = Lay(o, 16); if (d != null) return d; }
+        byte[] a = Ata(f, IntPtr.Size == 8);
+        if (DeviceIoControl(h, 0x4D02C, a, a.Length, a, a.Length, out r, IntPtr.Zero)) { d = Lay(a, a.Length - 512); if (d != null) return d; }
+        foreach (bool dai in new bool[] { true, false }) {
+          byte[] s = Sat(f, dai, IntPtr.Size == 8);
+          if (DeviceIoControl(h, 0x4D004, s, s.Length, s, s.Length, out r, IntPtr.Zero)) { d = Lay(s, s.Length - 512); if (d != null) return d; }
+        }
+        return null;
       }
+    }
+    static byte[] Lay(byte[] o, int tu) {
+      byte[] d = new byte[512]; Array.Copy(o, tu, d, 0, 512); int t = 0; foreach (byte x in d) t += x;
+      return (t & 255) == 0 && t > 0 ? d : null;     // tong kiem tra cua bang SMART
+    }
+    // ATA_PASS_THROUGH_EX + 512 byte du lieu
+    public static byte[] Ata(int f, bool x64) {
+      int c = x64 ? 48 : 40, t = x64 ? 40 : 32; byte[] b = new byte[c + 512];
+      b[0] = (byte)c; b[2] = 3; D4(b, 8, 512); D4(b, 12, 5); D4(b, x64 ? 24 : 20, (uint)c);
+      b[t] = (byte)f; b[t + 1] = 1; b[t + 2] = 1; b[t + 3] = 0x4F; b[t + 4] = 0xC2; b[t + 5] = 0xA0; b[t + 6] = 0xB0; return b;
+    }
+    // SCSI_PASS_THROUGH + 32 byte sense + 512 byte du lieu, boc lenh ATA (SAT)
+    public static byte[] Sat(int f, bool dai, bool x64) {
+      int c = x64 ? 56 : 44, k = x64 ? 36 : 28; byte[] b = new byte[c + 32 + 512];
+      b[0] = (byte)c; b[6] = (byte)(dai ? 16 : 12); b[7] = 32; b[8] = 1; D4(b, 12, 512); D4(b, 16, 5); D4(b, x64 ? 24 : 20, (uint)(c + 32)); D4(b, x64 ? 32 : 24, (uint)c);
+      byte[] m = dai ? new byte[] { 0x85, 8, 0x0E, 0, (byte)f, 0, 1, 0, 1, 0, 0x4F, 0, 0xC2, 0xA0, 0xB0, 0 } : new byte[] { 0xA1, 8, 0x0E, (byte)f, 1, 1, 0x4F, 0xC2, 0xA0, 0xB0, 0, 0 };
+      m.CopyTo(b, k); return b;
     }
     // Doc dau file dump: ma|p1|p2|p3|p4|build|driver
     public static string Dump(string path) {
@@ -113,7 +135,7 @@ function ConvertFrom-Smart([byte[]]$d, [byte[]]$t) {
     for ($i = 2; $i -lt 362; $i += 12) {
         $id = [int]$d[$i]; if (-not $id) { continue }
         $v = [int]$d[$i + 3]; $n = [int]$ng[$id]
-        $a[$id] = [pscustomobject]@{ V = $v; Raw = (Num $d ($i + 5) 6); R4 = (Num $d ($i + 5) 4); B0 = [int]$d[$i + 5]; Hong = ($n -gt 0 -and $v -gt 0 -and $v -le $n) }
+        $a[$id] = [pscustomobject]@{ V = $v; Raw = (Num $d ($i + 5) 6); R4 = (Num $d ($i + 5) 4); B0 = [int]$d[$i + 5]; Vt = $i + 5; Hong = ($n -gt 0 -and $v -gt 0 -and $v -le $n) }
     }
     return $a
 }
@@ -123,7 +145,7 @@ function Get-ODia {
     foreach ($w in @(Get-CimInstance Win32_DiskDrive | Sort-Object Index)) {
         $p = $pd["$($w.Index)"]
         if ("$($w.InterfaceType)" -eq 'USB' -or "$($p.BusType)" -eq 'USB' -or -not $w.Size) { continue }
-        $x = [pscustomobject]@{ So = [int]$w.Index; Ten = "$($w.Model)".Trim(); Seri = "$($w.SerialNumber)".Trim().TrimEnd('.'); Co = Gb $w.Size; Loai = ''; SK = $null; Muc = -1; Ly = @(); Dong = @() }
+        $x = [pscustomobject]@{ So = [int]$w.Index; Ten = "$($w.Model)".Trim(); Seri = "$($w.SerialNumber)".Trim().TrimEnd('.'); Co = Gb $w.Size; Loai = ''; SK = $null; Tinh = $false; Muc = -1; Ly = @(); Dong = @() }
         $kieu = "$($p.MediaType)"; $bus = "$($p.BusType)"; $x.Loai = (@($bus, $kieu) | Where-Object { $_ -and $_ -ne 'Unspecified' -and $_ -ne 'Unknown' }) -join ' '
         $nv = $null; $sm = $null
         try { $nv = [TuanDuong.May]::Nvme($x.So) } catch {}
@@ -143,7 +165,13 @@ function Get-ODia {
                 if ($ssd) {
                     foreach ($i in 231, 233, 177, 202, 173, 169) { if ($a.ContainsKey($i) -and $a[$i].V -gt 0 -and $a[$i].V -le 100) { $x.SK = $a[$i].V; break } }
                     $x.Dong += , @('Lo&#7841;i', 'SSD SATA')
-                } else { $x.Dong += , @('Lo&#7841;i', '&#7892; c&#417; HDD') }
+                } else {
+                    # HDD khong tu bao phan tram: tru dan theo so sector loi, trong so giong cach mac dinh cua Hard Disk Sentinel
+                    $x.Dong += , @('Lo&#7841;i', '&#7892; c&#417; HDD'); $pt = 100.0
+                    foreach ($q in @(5, 1, 70), @(10, 3, 60), @(196, 0.6, 30), @(197, 0.6, 48), @(198, 1, 70)) { if ($a.ContainsKey($q[0])) { $pt *= 1 - [math]::Min((Num $sm $a[$q[0]].Vt 2) * $q[1], $q[2]) / 100 } }
+                    $x.SK = [math]::Floor([math]::Round($pt, 6)); $x.Tinh = $true
+                    if ($a.ContainsKey(10) -and $a[10].R4 -gt 0) { Len $x 1 ('M&#244; t&#417; ph&#7843;i quay l&#7841;i {0:N0} l&#7847;n m&#7899;i &#273;&#7841;t t&#7889;c &#273;&#7897;' -f $a[10].R4) }
+                }
                 if ($a.ContainsKey(9)) { $x.Dong += , @('&#272;&#227; d&#249;ng', ('{0:N0} gi&#7901;' -f $a[9].R4)) }
                 $nh = $null; foreach ($i in 194, 190) { if ($null -eq $nh -and $a.ContainsKey($i) -and $a[$i].B0 -gt 0 -and $a[$i].B0 -lt 100) { $nh = $a[$i].B0 } }
                 if ($null -ne $nh) { $x.Dong += , @('Nhi&#7879;t &#273;&#7897;', "$nh &#176;C"); $han = 55; if ($ssd) { $han = 70 }; if ($nh -ge $han) { Len $x 1 "&#7892; &#273;ang n&#243;ng ($nh &#176;C)" } }
@@ -163,10 +191,10 @@ function Get-ODia {
                     if ($kieu -eq 'SSD' -and $c.Wear -gt 0 -and $c.Wear -le 100) { $x.SK = 100 - $c.Wear; $x.Muc = 0 }
                     if ($c.ReadErrorsUncorrected -gt 0) { Len $x 2 ('{0:N0} l&#7895;i &#273;&#7885;c kh&#244;ng s&#7917;a &#273;&#432;&#7907;c' -f $c.ReadErrorsUncorrected) }
                 }
-                if ($x.Muc -lt 0) { $x.Ly += 'Kh&#244;ng &#273;&#7885;c &#273;&#432;&#7907;c SMART tr&#7921;c ti&#7871;p (&#7893; ch&#7841;y qua RAID / Intel RST). Xem th&#234;m b&#7857;ng Hard Disk Sentinel.' }
+                if ($x.Muc -lt 0) { $x.Ly += 'Driver &#7893; &#273;&#297;a kh&#244;ng cho &#273;&#7885;c SMART (hay g&#7863;p khi ch&#7841;y RAID / Intel RST). Xem th&#234;m b&#7857;ng Hard Disk Sentinel.' }
             } else { $x.Ly += 'Kh&#244;ng &#273;&#7885;c &#273;&#432;&#7907;c SMART' }
         }
-        if ($null -ne $x.SK) { if ($x.SK -le 10) { Len $x 2 "Tu&#7893;i th&#7885; SSD c&#242;n $($x.SK)%" } elseif ($x.SK -lt 50) { Len $x 1 "Tu&#7893;i th&#7885; SSD c&#242;n $($x.SK)%" } }
+        if ($null -ne $x.SK) { $cx = 'Tu&#7893;i th&#7885; SSD c&#242;n'; if ($x.Tinh) { $cx = 'S&#7913;c kh&#7887;e &#7893; c&#417; c&#242;n' }; if ($x.SK -le 10 -or ($x.Tinh -and $x.SK -lt 50)) { Len $x 2 "$cx $($x.SK)%" } elseif ($x.SK -lt 50) { Len $x 1 "$cx $($x.SK)%" } }
         if ("$($p.HealthStatus)" -eq 'Unhealthy' -or "$($w.Status)" -match 'Pred Fail') { Len $x 2 'Windows b&#225;o &#7893; s&#7855;p h&#7887;ng' } elseif ("$($p.HealthStatus)" -eq 'Warning') { Len $x 1 'Windows c&#7843;nh b&#225;o &#7893; n&#224;y' }
         $x
     }
@@ -374,7 +402,7 @@ function Main {
     $b = New-Object Text.StringBuilder
     $sk = { param($s, $m) if ($null -ne $s) { "<div class='thanh v$m'><i style='width:$s%'></i></div>" } }
     [void]$b.Append("<h2>&#7892; c&#7913;ng</h2><div class='luoi'>")
-    foreach ($d in $o) { $t = @('Ch&#432;a &#273;o &#273;&#432;&#7907;c', '', 'C&#7847;n ki&#7875;m tra', '&#7892; c&#243; l&#7895;i')[$d.Muc + 1]; if ($null -ne $d.SK) { $t = "S&#7913;c kh&#7887;e c&#242;n $($d.SK)%" } elseif ($d.Muc -eq 0) { $t = 'SMART b&#236;nh th&#432;&#7901;ng' }; [void]$b.Append("<div class='o v$($d.Muc)'><div class='dau'><span>$(MaH $d.Ten)</span>$(Nhan $d.Muc)</div><p class='to'>$t</p>$(& $sk $d.SK $d.Muc)<p class='mo'>$(MaH $d.Loai) $($d.Co), s&#7889; m&#225;y $(MaH $d.Seri)</p>$(Bang $d.Dong)$(DanhSach $d.Ly)</div>") }
+    foreach ($d in $o) { $t = @('Ch&#432;a &#273;o &#273;&#432;&#7907;c', '', 'C&#7847;n ki&#7875;m tra', '&#7892; c&#243; l&#7895;i')[$d.Muc + 1]; if ($null -ne $d.SK) { $t = "S&#7913;c kh&#7887;e c&#242;n $($d.SK)%"; if ($d.Tinh) { $t += ' (&#432;&#7899;c t&#237;nh)' } } elseif ($d.Muc -eq 0) { $t = 'SMART b&#236;nh th&#432;&#7901;ng' }; [void]$b.Append("<div class='o v$($d.Muc)'><div class='dau'><span>$(MaH $d.Ten)</span>$(Nhan $d.Muc)</div><p class='to'>$t</p>$(& $sk $d.SK $d.Muc)<p class='mo'>$(MaH $d.Loai) $($d.Co), s&#7889; m&#225;y $(MaH $d.Seri)</p>$(Bang $d.Dong)$(DanhSach $d.Ly)</div>") }
     [void]$b.Append("</div>$(if ($o.Count -eq 0) { '<p>Kh&#244;ng th&#7845;y &#7893; c&#7913;ng g&#7855;n trong.</p>' })<h2>Pin v&#224; VGA</h2><div class='luoi'><div class='o v$($pin.Muc)'><div class='dau'><span>Pin</span>$(if ($pin.Co -or $laptop) { Nhan $pin.Muc })</div><p class='to'>$($pin.To)</p>$(& $sk $pin.SK $pin.Muc)$(Bang $pin.Dong)$(DanhSach $pin.Ly)</div>")
     foreach ($g in $vga) { [void]$b.Append("<div class='o v$($g.Muc)'><div class='dau'><span>VGA</span>$(Nhan $g.Muc)</div><p class='to'>$(MaH $g.Ten)</p>$(Bang $g.Dong)$(DanhSach $g.Ly)</div>") }
     [void]$b.Append("</div><h2>Nh&#7853;t k&#253; l&#7895;i Windows, $SoNgay ng&#224;y g&#7847;n nh&#7845;t</h2>")
