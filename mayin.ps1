@@ -133,6 +133,8 @@ function Get-Loi {
     [pscustomobject]@{ Ma = '0x00000006'; Cot = '2'; Giam = $false; Viec = @('Mang', 'Driver'); Ghi = ''
         Vi = 'ket noi toi may in cu khong con dung, hoac hai may khong thay nhau trong mang.'; Kia = 'Xoa may in mang cu tren may tram roi ket noi lai.' }
     # M = may in cam thang vao may nay
+    [pscustomobject]@{ Ma = 'Print Spooler khong bat / mat cong in'; Cot = 'M'; Giam = $false; Viec = @('CauHinh'); Ghi = ''
+        Vi = 'cau hinh dich vu, quyen, hoac cong in mac dinh bi phan mem don may hay virus lam sai.'; Kia = 'Van khong bat duoc: bam Khoi phuc Spooler de kiem tra ca 3 file.' }
     [pscustomobject]@{ Ma = 'Canon 2900: Communication Error'; Cot = 'M'; Giam = $false; Viec = @('Canon'); Ghi = ''
         Vi = 'driver Canon gui lenh sang cong USB cu, tat giao tiep hai chieu, hoac cap / nguon may in co van de.'; Kia = 'Van loi: rut cap USB cam sang lo khac o phia sau may, khong qua bo chia USB, bat lai may in roi chay lai muc nay.' }
     [pscustomobject]@{ Ma = 'Khong cai duoc driver may in'; Cot = 'M'; Giam = $false; Viec = @('MoCai', 'Driver', 'QuetLai'); Ghi = ''
@@ -369,6 +371,7 @@ function Do-KhongIn {
 }
 
 function Restart-Spooler([bool]$XoaLenh) {
+    if ($script:CanKhoiDong -and -not (Get-Service Spooler -ErrorAction SilentlyContinue)) { Log '  Khoi dong lai may roi Print Spooler se tu chay.' 'Yellow'; return $true }
     try {
         $s = Get-Service Spooler -ErrorAction Stop
         if ("$($s.StartType)" -eq 'Disabled') { New-Undo 'V' 'Spooler' '' 'Disabled'; Set-Service Spooler -StartupType Automatic -ErrorAction Stop }
@@ -377,7 +380,7 @@ function Restart-Spooler([bool]$XoaLenh) {
         Start-Service Spooler -ErrorAction Stop; Start-Sleep -Seconds 2
         if ("$((Get-Service Spooler).Status)" -ne 'Running') { throw 'dich vu tu tat ngay sau khi bat' }
         Log '  Print Spooler dang chay.' 'Green'; return $true
-    } catch { Log "  Print Spooler khong chay duoc: $($_.Exception.Message)" 'Red'; Why 'file Spooler hoac driver may in bi hong. Bam Khoi phuc 3 file Spooler; van loi thi go driver may in vua cai gan day.'; return $false }
+    } catch { Log "  Print Spooler khong chay duoc: $($_.Exception.Message)" 'Red'; Why 'file Spooler hoac driver may in bi hong. Bam Khoi phuc Spooler; van loi thi go driver may in vua cai gan day.'; return $false }
 }
 
 # ---------- 3 file Spooler tu may chu Microsoft ----------
@@ -472,6 +475,8 @@ function Save-Spooler {
     Start-Process explorer.exe "`"$dir`""
 }
 function Restore-Spooler {
+    Log 'Kiem tra cau hinh Print Spooler...' 'Cyan'
+    try { Do-CauHinh } catch { Log "     Chua sua het cau hinh: $($_.Exception.Message)" 'Yellow' }
     Log "Kiem tra 3 file Spooler tren Windows $Build.$Ubr..." 'Cyan'
     foreach ($n in $Files) { Log "  Windows tu sua $n (sfc), co the mat 1-2 phut..."; [void](Run-Exe (Join-Path $Sys 'sfc.exe') @("/scanfile=$(Join-Path "$env:SystemRoot\System32" $n)")) }
     $xau = @($Files | Where-Object { -not (Test-Sign (Join-Path $Sys $_)) })
@@ -529,6 +534,88 @@ function Set-Files($List, [string]$Tu) {
 }
 
 # ---------- Hoan tac ----------
+function Test-Quyen($B) {
+    # Quyen cua dich vu con dung: quan tri toan quyen, SYSTEM dieu khien duoc, khong co dong cam
+    try {
+        $d = New-Object Security.AccessControl.RawSecurityDescriptor([byte[]]$B, 0); $ad = $false; $sy = $false
+        foreach ($a in $d.DiscretionaryAcl) {
+            if ("$($a.AceType)" -match 'Denied') { return $false }
+            if ("$($a.SecurityIdentifier)" -eq 'S-1-5-32-544' -and ($a.AccessMask -band 0xF01FF) -eq 0xF01FF) { $ad = $true }
+            if ("$($a.SecurityIdentifier)" -eq 'S-1-5-18' -and ($a.AccessMask -band 0x201FD) -eq 0x201FD) { $sy = $true }
+        }
+        return ($ad -and $sy)
+    } catch { return $false }
+}
+function Do-CauHinh {
+    # Dua cau hinh Print Spooler ve chuan Windows. Chi sua cho thieu hoac sai, khong dung toi may in, driver, cong rieng cua hang
+    $n = 0; $dv = 0; $S = 'HKLM\SYSTEM\CurrentControlSet\Services'; $P = "$S\Spooler"; $mat = -not (Get-Service Spooler -ErrorAction SilentlyContinue)
+    $dat = { param($k, $t, $loai, $v, $ten) if (-not (Test-Same (Read-Reg $k $t) $loai $v)) { Set-Tweak $k $t $loai $v; Log "     Da sua: $ten" 'Green'; 1 } else { 0 } }
+
+    # 1. Dich vu
+    $x = Read-Reg $P 'ImagePath'; if (-not $x -or "$($x.Value)" -notmatch '^"?(%SystemRoot%|%windir%|[A-Za-z]:\\Windows)\\System32\\spoolsv\.exe"?$') { $dv += & $dat $P 'ImagePath' 'ExpandString' '%SystemRoot%\System32\spoolsv.exe' 'duong dan spoolsv.exe' }
+    $x = Read-Reg $P 'Type'; if (-not $x -or [int]$x.Value -notin 16, 272) { $dv += & $dat $P 'Type' 'DWord' 272 'kieu dich vu' }
+    $dv += & $dat $P 'Start' 'DWord' 2 'tu chay khi mo may'
+    $dv += & $dat $P 'ObjectName' 'String' 'LocalSystem' 'tai khoan chay dich vu'
+    if (-not (Read-Reg $P 'ErrorControl')) { $dv += & $dat $P 'ErrorControl' 'DWord' 1 'cach bao loi' }
+    if (-not (Read-Reg $P 'Group')) { $dv += & $dat $P 'Group' 'String' 'SpoolerGroup' 'nhom dich vu' }
+    if (-not (Read-Reg $P 'ServiceSidType')) { $dv += & $dat $P 'ServiceSidType' 'DWord' 1 'ma dich vu' }
+    if (-not (Read-Reg $P 'DisplayName')) { $dv += & $dat $P 'DisplayName' 'String' '@%systemroot%\system32\spoolsv.exe,-1' 'ten dich vu' }
+    if (-not (Read-Reg $P 'FailureActions')) { $dv += & $dat $P 'FailureActions' 'Binary' @(16, 14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 20, 0, 0, 0, 1, 0, 0, 0, 136, 19, 0, 0, 1, 0, 0, 0, 136, 19, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) 'tu bat lai khi loi' }
+    $x = Read-Reg $P 'RequiredPrivileges'; $co = @(); if ($x) { $co = @($x.Value | Where-Object { $_ }) }
+    $can = 'SeTcbPrivilege', 'SeImpersonatePrivilege', 'SeAuditPrivilege', 'SeChangeNotifyPrivilege', 'SeAssignPrimaryTokenPrivilege', 'SeLoadDriverPrivilege'
+    $th = @($can | Where-Object { $co -notcontains $_ }); if ($th.Count) { $dv += & $dat $P 'RequiredPrivileges' 'MultiString' @($co + $th) 'dac quyen cua dich vu' }
+    # Dich vu phu thuoc: du RPCSS va http, bo ten khong con ton tai (phan mem da go de lai, gay loi 1068)
+    $x = Read-Reg $P 'DependOnService'; $co = @(); if ($x) { $co = @($x.Value | Where-Object { $_ -and $_ -notin 'RPCSS', 'http' -and (Test-Key "$S\$_") }) }
+    $du = @('RPCSS'); if (Test-Key "$S\HTTP") { $du += 'http' } else { Log '     Windows thieu dich vu HTTP, tam bo khoi danh sach can co.' 'Yellow' }
+    $x2 = @(); if ($x) { $x2 = @($x.Value) }
+    if ((@($x2 | Sort-Object) -join '|') -ne (@($du + $co | Sort-Object) -join '|')) { $dv += & $dat $P 'DependOnService' 'MultiString' @($du + $co) 'dich vu can co truoc' }
+    foreach ($d in @(@('RpcSs', 2), @('HTTP', 3))) { $x = Read-Reg "$S\$($d[0])" 'Start'; if ($x -and [int]$x.Value -eq 4) { $n += & $dat "$S\$($d[0])" 'Start' 'DWord' $d[1] "bat lai dich vu $($d[0])"; $k = 'demand'; if ($d[1] -eq 2) { $k = 'auto' }; if (Run-Exe (Join-Path $Sys 'sc.exe') @('config', $d[0], 'start=', $k)) { $script:CanKhoiDong = $true } } }
+    $x = Read-Reg "$P\Security" 'Security'
+    if (-not $x -or -not (Test-Quyen $x.Value)) {
+        $sd = [byte[]]@(1, 0, 20, 128, 120, 0, 0, 0, 132, 0, 0, 0, 20, 0, 0, 0, 48, 0, 0, 0, 2, 0, 28, 0, 1, 0, 0, 0, 2, 128, 20, 0, 255, 1, 15, 0, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 2, 0, 72, 0, 3, 0, 0, 0, 0, 0, 20, 0, 141, 1, 2, 0, 1, 1, 0, 0, 0, 0, 0, 5, 11, 0, 0, 0, 0, 0, 24, 0, 255, 1, 15, 0, 1, 2, 0, 0, 0, 0, 0, 5, 32, 0, 0, 0, 32, 2, 0, 0, 0, 0, 20, 0, 253, 1, 2, 0, 1, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0); $n += & $dat "$P\Security" 'Security' 'Binary' $sd 'quyen dieu khien dich vu'
+        if (-not $mat) { $dl = 'D:(A;;CCLCSWLOCRRC;;;AU)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWRPWPDTLOCRRC;;;SY)'; if (Run-Exe (Join-Path $Sys 'sc.exe') @('sdset', 'Spooler', $dl)) { $script:CanKhoiDong = $true } }
+    }
+    if ($dv -and -not $mat) {      # bao ngay cho Windows biet, khong phai cho khoi dong lai
+        if (Run-Exe (Join-Path $Sys 'sc.exe') @('config', 'Spooler', 'binPath=', '%SystemRoot%\System32\spoolsv.exe', 'start=', 'auto', 'depend=', (@($du + $co) -join '/'), 'obj=', 'LocalSystem')) { $script:CanKhoiDong = $true }
+    }
+    if ($mat) { $script:CanKhoiDong = $true; Log '     Dich vu Print Spooler da bi xoa, vua tao lai: PHAI khoi dong lai may.' 'Yellow' }
+
+    # 2. Cong in mac dinh: chi them khi Windows co san file cua cong do
+    $ap = 'APMon.dll'; if (-not (Test-Path -LiteralPath (Join-Path $Sys $ap))) { $ap = 'WSDMon.dll' }
+    foreach ($m in @(@('Local Port', 'localspl.dll', 1), @('Standard TCP/IP Port', 'tcpmon.dll', 1), @('USB Monitor', 'usbmon.dll', 1), @('WSD Port', $ap, 0), @('IppMon', 'IPPMon.dll', 0), @('Appmon', 'AppMon.dll', 0), @('Microsoft Shared Fax Monitor', 'FXSMON.DLL', 0))) {
+        if (-not (Test-Path -LiteralPath (Join-Path $Sys $m[1]))) { if ($m[2]) { Log "     Thieu file $($m[1]) cua cong $($m[0]). Chay: sfc /scannow" 'Yellow' }; continue }
+        $k = "$Prn\Monitors\$($m[0])"; $x = Read-Reg $k 'Driver'
+        if (-not $x -or ($m[2] -and "$($x.Value)" -ne $m[1])) { $n += & $dat $k 'Driver' 'String' $m[1] "cong in $($m[0])" }
+        if ($m[1] -eq 'tcpmon.dll') { foreach ($q in @(@('StatusUpdateEnabled', 1), @('StatusUpdateInterval', 10), @('LprAckTimeout', 180))) { if (-not (Read-Reg "$k\Ports" $q[0])) { $n += & $dat "$k\Ports" $q[0] 'DWord' $q[1] "cong in TCP/IP: $($q[0])" } } }
+    }
+    foreach ($k in @(Get-SubKey "$Prn\Monitors")) {
+        $x = Read-Reg "$Prn\Monitors\$k" 'Driver'; if (-not $x) { continue }; $f = "$($x.Value)"; if ($f -notmatch '[\\/]') { $f = Join-Path $Sys $f }
+        if (-not (Test-Path -LiteralPath $f)) { Log "     Cong in '$k' mat file $($x.Value). Cai lai driver cua may in do." 'Yellow' }
+    }
+
+    # 3. Ket noi may in mang va bo xu ly lenh in
+    foreach ($m in @(@('LanMan Print Services', 'win32spl.dll', 'LanMan Print Services'), @('Internet Print Provider', 'inetpp.dll', 'HTTP Print Services'))) {
+        if (-not (Test-Path -LiteralPath (Join-Path $Sys $m[1]))) { continue }
+        $n += & $dat "$Prn\Providers\$($m[0])" 'Name' 'String' $m[1] "ket noi in $($m[0])"
+        if (-not (Read-Reg "$Prn\Providers\$($m[0])" 'DisplayName')) { $n += & $dat "$Prn\Providers\$($m[0])" 'DisplayName' 'String' $m[2] "ten ket noi in $($m[0])" }
+    }
+    $x = Read-Reg "$Prn\Providers" 'order'; $co = @(); if ($x) { $co = @($x.Value | Where-Object { $_ }) }
+    $th = @('LanMan Print Services', 'Internet Print Provider' | Where-Object { $co -notcontains $_ -and (Test-Key "$Prn\Providers\$_") }); if ($th.Count) { $n += & $dat "$Prn\Providers" 'order' 'MultiString' @($th + $co) 'thu tu ket noi in' }
+    $mt = @('Windows NT x86', 'W32X86'); if ([Environment]::Is64BitOperatingSystem) { $mt = @('Windows x64', 'x64') }
+    if ("$((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' -ErrorAction SilentlyContinue).PROCESSOR_ARCHITECTURE)" -eq 'ARM64') { $mt = @('Windows ARM64', 'ARM64') }
+    $k = "$Prn\Environments\$($mt[0])"; if (-not (Read-Reg $k 'Directory')) { $n += & $dat $k 'Directory' 'String' $mt[1] 'thu muc driver' }
+    $n += & $dat "$k\Print Processors\winprint" 'Driver' 'String' 'winprint.dll' 'bo xu ly lenh in winprint'
+    if (-not (Test-Path -LiteralPath (Join-Path $Sys "spool\prtprocs\$($mt[1])\winprint.dll"))) { Log '     Thieu file winprint.dll. Chay: sfc /scannow' 'Yellow' }
+
+    # 4. Thu muc chua lenh in
+    $x = Read-Reg "$Prn\Printers" 'DefaultSpoolDirectory'; $f = Join-Path "$env:SystemRoot" 'system32\spool\PRINTERS'; $ok = $false
+    if ($x -and "$($x.Value)" -ne $f) { $ok = Test-Path -LiteralPath ([Environment]::ExpandEnvironmentVariables("$($x.Value)")) }
+    if (-not $ok) {
+        $n += & $dat "$Prn\Printers" 'DefaultSpoolDirectory' 'String' $f 'thu muc chua lenh in'
+        $t = Join-Path $Sys 'spool\PRINTERS'; if (-not (Test-Path -LiteralPath $t)) { [void](New-Item -ItemType Directory -Path $t -Force); $n++; Log '     Da tao lai thu muc spool\PRINTERS.' 'Green' }
+    }
+    if ($n + $dv) { Log "     Da dua $($n + $dv) thiet lap ve chuan Windows." } else { Log '     Cau hinh Print Spooler dang dung chuan, khong phai sua.' }
+}
 function Undo-All {
     $list = @(Read-Backup)
     if (-not $list.Count) { Log 'Chua co lan sua nao de hoan tac.' 'Yellow'; return }
@@ -548,6 +635,7 @@ function Undo-All {
     }
     if ($bad.Count) { Write-Reg $Mine 'Backup' 'String' (ConvertTo-Json -InputObject @($bad) -Depth 4 -Compress) } else { Remove-Reg $Mine 'Backup' }
     if (@($list | Where-Object { $_.T -eq 'V' -and $_.P -eq 'Spooler' }).Count) { Log '  Print Spooler tra ve trang thai tat nhu cu.' } else { [void]@(Restart-Spooler $false) }
+    if (@($list | Where-Object { $_.P -match 'Services\\Spooler' }).Count) { Log '  Khoi dong lai may de cau hinh dich vu cu co hieu luc.' 'Yellow' }
     Log "Da tra lai $($list.Count - $bad.Count)/$($list.Count) thiet lap nhu truoc khi sua." 'Green'
 }
 
@@ -580,7 +668,7 @@ function Show-Picker($List, [bool]$HasUndo) {
         $bar = New-Object Windows.Forms.FlowLayoutPanel; $bar.Dock = 'Bottom'; $bar.Height = 56; $bar.FlowDirection = 'RightToLeft'; $bar.Padding = New-Object Windows.Forms.Padding(6)
         $mk = { param($text, $width, $kq) $b = New-Object Windows.Forms.Button; $b.Text = $text; $b.Width = $width; $b.Height = 36; $b.DialogResult = $kq; $b }
         $ok = & $mk 'Sua loi da tich' 150 'OK'; $no = & $mk 'Thoat' 90 'Cancel'
-        $kp = & $mk 'Khoi phuc 3 file Spooler' 200 'Yes'; $ta = & $mk 'Tai 3 file Spooler ve Desktop' 230 'No'; $un = & $mk 'Hoan tac' 110 'Retry'; $un.Enabled = $HasUndo; $dr = & $mk 'Cai driver may in' 170 'Ignore'
+        $kp = & $mk 'Khoi phuc Spooler (3 file + cau hinh)' 280 'Yes'; $ta = & $mk 'Tai 3 file Spooler ve Desktop' 230 'No'; $un = & $mk 'Hoan tac' 110 'Retry'; $un.Enabled = $HasUndo; $dr = & $mk 'Cai driver may in' 170 'Ignore'
         $bar.Controls.AddRange([Windows.Forms.Control[]]@($ok, $no, $kp, $ta, $un, $dr))
         $f.Controls.Add($tb); $f.Controls.Add($top); $f.Controls.Add($xoa); $f.Controls.Add($bar); $f.CancelButton = $no
         $ans = "$($f.ShowDialog())"
@@ -612,7 +700,7 @@ function Main {
     $r = Show-Picker $list ($script:Undo.Count -gt 0)
     if (-not $r) {
         $c = ''; for ($i = 0; $i -lt $list.Count; $i++) { if ($list[$i].Cot -ne $c) { $c = $list[$i].Cot; Log "  $($TenCot[$c])" 'Cyan' }; Write-Host ('  {0,2} = {1}' -f ($i + 1), (Get-Nhan $list[$i])) }
-        Log '  X  = Xoa lenh in ket      T = Tai 3 file Spooler ve Desktop      K = Khoi phuc 3 file Spooler      H = Hoan tac' 'Cyan'
+        Log '  X  = Xoa lenh in ket      T = Tai 3 file Spooler ve Desktop      K = Khoi phuc Spooler (3 file + cau hinh)      H = Hoan tac' 'Cyan'
         Log '  D  = Cai driver may in tu trang hang (Canon, HP, Epson, Pantum, Brother, Samsung)' 'Cyan'
         $s = "$(Read-Host 'Go so ma loi, cach nhau dau phay, hoac X / T / K / H / D. Enter = thoat')".Trim().ToUpper()
         $n = @([regex]::Matches($s, '\d+') | ForEach-Object { [int]$_.Value }); $pick = @(for ($i = 0; $i -lt $list.Count; $i++) { if ($n -contains ($i + 1)) { $list[$i] } })
@@ -623,7 +711,7 @@ function Main {
     if ($r.Do -eq 'driver') { $script:Sang = 'inan'; return }
     if ($r.Do -eq 'undo') { Undo-All; return }
     if ($r.Do -eq 'tai') { Save-Spooler; return }
-    if ($r.Do -eq 'khoiphuc') { Restore-Spooler; return }
+    if ($r.Do -eq 'khoiphuc') { Restore-Spooler; if ($script:CanKhoiDong) { Log 'Khoi dong lai may de co hieu luc.' 'Yellow' }; return }
     if (-not $r.Do) { Log 'Khong thay doi gi.'; return }
     if (-not @($r.Items).Count -and -not $r.Xoa) { Log 'Chua tich ma loi nao. Bam M de quay lai menu.' 'Yellow'; return }
 

@@ -110,6 +110,8 @@ irm https://tuanduongpc.com/i/mayin | iex
 
 Tích mã lỗi đang gặp (Operation could not be completed, 0x0000011b, 0x00000709, 0x00000bcb…) theo cột Máy trạm, Máy chủ hoặc Cả 2 máy. Giá trị cũ được lưu lại, bấm **Hoàn tác** để trả về. Mục màu đỏ có giảm bảo mật, chỉ dùng khi cần.
 
+Nút **Khôi phục Spooler (3 file + cấu hình)** kiểm tra dịch vụ, quyền, cổng in mặc định và 3 file hệ thống; chỉ sửa chỗ thiếu hoặc sai, không đụng tới máy in và driver đang dùng.
+
 Nhóm **Máy in cắm thẳng vào máy này**: Canon 2900 báo Communication Error, không cài được driver máy in, lỗi 0x709 khi đặt máy in mặc định, nhận lệnh nhưng không in.
 
 Ba file `spoolsv.exe`, `localspl.dll`, `win32spl.dll` tải từ máy chủ symbol của Microsoft (`msdl.microsoft.com`), chọn đúng bản theo số build của máy, đối chiếu SHA-256 và chữ ký Microsoft. Bảng tra phiên bản lấy từ dự án [Winbindex](https://github.com/m417z/winbindex).
