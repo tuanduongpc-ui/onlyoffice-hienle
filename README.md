@@ -108,7 +108,7 @@ Cài xong, lệnh này tự lấy tiếp driver còn thiếu từ Microsoft Upda
 irm https://tuanduongpc.com/i/mayin | iex
 ```
 
-Tích mã lỗi đang gặp (0x0000011b, 0x00000709, 0x00000bcb…) theo cột Máy trạm, Máy chủ hoặc Cả 2 máy. Giá trị cũ được lưu lại, bấm **Hoàn tác** để trả về. Mục màu đỏ có giảm bảo mật, chỉ dùng khi cần.
+Tích mã lỗi đang gặp (Operation could not be completed, 0x0000011b, 0x00000709, 0x00000bcb…) theo cột Máy trạm, Máy chủ hoặc Cả 2 máy. Giá trị cũ được lưu lại, bấm **Hoàn tác** để trả về. Mục màu đỏ có giảm bảo mật, chỉ dùng khi cần.
 
 Nhóm **Máy in cắm thẳng vào máy này**: Canon 2900 báo Communication Error, không cài được driver máy in, lỗi 0x709 khi đặt máy in mặc định, nhận lệnh nhưng không in.
 

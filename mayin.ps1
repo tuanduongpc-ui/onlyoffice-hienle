@@ -104,6 +104,8 @@ function New-Undo([string]$Type, [string]$Path, [string]$Name, $Value) { Add-Und
 function Get-Loi {
     # Cot: T = may tram (may di in nho), C = may chu (may cam may in), 2 = ca hai. Giam: co ha muc bao mat
     # Viec: ten cac ham Do-... chay lan luot
+    [pscustomobject]@{ Ma = 'Operation could not be completed'; Cot = 'T'; Giam = $false; Viec = @('Rpc'); Ghi = 'khi ket noi may in chia se'
+        Vi = 'tu Windows 11 22H2, may tram tim may in qua RPC over TCP, may chu chi nghe Named Pipes nen khong ket noi duoc.'; Kia = 'Ket noi lai may in. Neu thong bao co kem ma (0x0000011b, 0x00000bcb, 0x00000709...) ma van loi thi tich them dung ma do, 0x0000011b phai chay tren may chu.' }
     [pscustomobject]@{ Ma = '0x0000007c'; Cot = 'T'; Giam = $false; Viec = @('Driver'); Ghi = ''
         Vi = 'hai may lech ban cap nhat Windows (loi co tu ban va 10/2021, Microsoft da sua o ban sau), hoac driver may in lech nhau.'; Kia = 'Cap nhat Windows cho ca hai may roi ket noi lai.' }
     [pscustomobject]@{ Ma = '0x00000bc4'; Cot = 'T'; Giam = $false; Viec = @('Rpc'); Ghi = ''
