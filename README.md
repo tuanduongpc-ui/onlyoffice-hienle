@@ -74,7 +74,7 @@ irm https://tuanduongpc.com/i/wifi | iex
 irm https://tuanduongpc.com/i/goiwifi | iex
 ```
 
-Chạy trên máy **có mạng**, chọn USB. Lệnh tải driver Wi-Fi mới nhất từ Microsoft Update Catalog cho Windows 10 và 11 (Intel, Realtek, MediaTek, Qualcomm, từ Wi-Fi 5 tới Wi-Fi 7, và USB Wi-Fi Realtek), kiểm tra mã băm rồi giải nén vào thư mục `DriverWifi`. Cắm USB vào máy chưa có mạng, bấm đúp `CaiWifi.bat`. File `DanhSach.txt` ghi chip nào có driver. Chạy lại lệnh để làm mới gói.
+Chạy trên máy **có mạng**, chọn USB. Gói Intel lấy bản mới nhất từ trang Intel (bấm C để đồng ý giấy phép Intel; không đồng ý hoặc không tải được thì dùng bản của Microsoft). Các hãng khác tải từ Microsoft Update Catalog cho Windows 10 và 11 (Intel, Realtek, MediaTek, Qualcomm, từ Wi-Fi 5 tới Wi-Fi 7, và USB Wi-Fi Realtek), kiểm tra mã băm rồi giải nén vào thư mục `DriverWifi`. Cắm USB vào máy chưa có mạng, bấm đúp `CaiWifi.bat`. File `DanhSach.txt` ghi chip nào có driver. Chạy lại lệnh để làm mới gói.
 
 ## Driver chính hãng cho máy Dell (Windows 10 / 11)
 

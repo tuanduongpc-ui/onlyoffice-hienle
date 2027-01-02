@@ -8,6 +8,7 @@ $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072
 [Net.ServicePointManager]::DefaultConnectionLimit = 16
 $Catalog = 'https://www.catalog.update.microsoft.com'
+$TrangIntel = 'https://www.intel.com/content/www/us/en/download/18231/intel-proset-wireless-software-and-wi-fi-drivers-for-it-administrators.html'
 $MayChu  = '(^|\.)(windowsupdate\.com|microsoft\.com)$'
 $SoLuong = 6       # so ket noi cung luc
 $ToiDa   = 4       # so goi tai toi da cho moi ma chip, moi ban Windows
@@ -141,7 +142,14 @@ function New-Goi([string]$Os, [int]$Build, [string]$Nhan, [string]$Ra) {
         foreach ($x in @(Invoke-Parallel $lai $tra)) { if ($x.Result) { $x.Job.Dong = @(ConvertFrom-Html "$($x.Result)" $Os 26200) } else { $mat++ } }
     }
     if ($mat) { $script:Sot += $mat; Log "  Microsoft khong tra loi cho $mat ma chip." 'Yellow' }
-    $phu = @{}; $xem = @{}; $dlg = @{}; $n = 0      # phu: ma day du da co; xem: link da xu ly -> danh sach ma
+    $intel = @($viec | Where-Object { $_.Chip.Hang -eq 'Intel' })
+    if (-not $script:San.Count) {
+        # Catalog chi dua 1000 ket qua nen tung ma co the thieu ban moi nhat: thu truoc 2 ban moi nhat cua moi ma Intel
+        $g = @{}; $b = @{}; $moi = @($intel | ForEach-Object { $_.Dong } | Sort-Object Date -Descending | Where-Object { -not $b.ContainsKey($_.Version) -and ($b[$_.Version] = 1) } | Select-Object -First 2)
+        foreach ($v in $intel) { $g = @{}; $v.Dong = @(@($moi) + @($v.Dong) | Where-Object { $_ -and -not $g.ContainsKey($_.Guid) -and ($g[$_.Guid] = 1) }) }
+    }
+    $phu = @{}; foreach ($k in @($script:San.Keys)) { $phu[$k] = $script:San[$k] }
+    $xem = @{}; $dlg = @{}; $n = 0      # phu: ma day du da co; xem: link da xu ly -> danh sach ma
     $nap = {
         param($ma, $v)
         foreach ($k in @($ma.Keys)) { if ($ma[$k] -eq $v.Id -and -not $phu.ContainsKey($k)) { $k } }
@@ -228,7 +236,7 @@ $CaiPs1 = @'
 # Cai driver Wi-Fi tu thu muc nay, khong can mang - May tinh Tuan Duong
 $Goc   = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Build = [Environment]::OSVersion.Version.Build
-$thu   = @('Win10', 'Win11'); if ($Build -ge 22000) { $thu = @('Win11', 'Win10') }
+$thu   = @('Chung', 'Win10', 'Win11'); if ($Build -ge 22000) { $thu = @('Chung', 'Win11', 'Win10') }     # Chung: goi dung cho ca Windows 10 va 11
 Write-Host ''
 Write-Host '=== CAI DRIVER WI-FI - May tinh Tuan Duong ===' -ForegroundColor Cyan
 if (-not [Environment]::Is64BitOperatingSystem) { Write-Host 'Goi nay chi danh cho Windows 64-bit.' -ForegroundColor Red; exit }
@@ -304,6 +312,46 @@ echo.
 pause
 '@
 
+function Get-IntelHang([string]$Ra) {
+    # Goi Wi-Fi moi nhat tren trang Intel (moi hon Catalog). Tra ve ma phan cung cua goi, rong neu khong lay duoc
+    Log 'Intel : lay goi moi nhat tu trang Intel...' 'Cyan'
+    # Trang doi cau truc hoac chan: dung ban da biet
+    $link = 'https://downloadmirror.intel.com/933046/WiFi-24.90.0-Driver64-Win10-Win11.zip'; $alg = 'SHA512'
+    $sum = '692f884d56e77c7275d42085c93af41b62d426f2044e20612f1de762d969b7eb598cb20251306ec2018e0496b4ff59b4e0834302fa4158f8998d060f575b0dd0'
+    try {
+        $w = New-Object Net.WebClient; $w.Encoding = [Text.Encoding]::UTF8; $w.Headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0) WindowsPowerShell/5.1'
+        $h = $w.DownloadString($TrangIntel)
+        $m = [regex]::Match($h, 'https://downloadmirror\.intel\.com/\d+/WiFi-[\d.]+-Driver64-Win10-Win11\.zip')
+        if ($m.Success -and $m.Value -ne $link) {
+            $link = $m.Value; $sum = ''
+            $s = [regex]::Match(($h -replace '<[^>]+>', ' '), '(SHA256|SHA512)\s*:\s*([0-9A-Fa-f]{128}|[0-9A-Fa-f]{64})'); if ($s.Success) { $alg = $s.Groups[1].Value; $sum = $s.Groups[2].Value }
+        } elseif (-not $m.Success) { Log '  Khong doc duoc trang Intel, dung ban 24.90.0.' 'Yellow' }
+    } catch { Log '  Khong vao duoc trang Intel, thu ban 24.90.0.' 'Yellow' }
+    $ban = [regex]::Match($link, 'WiFi-([\d.]+)-').Groups[1].Value
+    $zip = Join-Path $Work 'intel.zip'; $dir = Join-Path $Work 'intel'
+    try {
+        for ($i = 0; $i -lt 3; $i++) { try { $w = New-Object Net.WebClient; $w.Headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0) WindowsPowerShell/5.1'; $w.DownloadFile($link, $zip); break } catch { if ($i -eq 2) { throw }; Start-Sleep -Seconds 3 } }
+        if ($sum -and (Get-FileHash -LiteralPath $zip -Algorithm $alg).Hash -ne $sum) { throw 'ma bam khong khop voi trang Intel' }
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [IO.Compression.ZipFile]::ExtractToDirectory($zip, $dir)
+        if (-not $sum) {
+            $cat = @(Get-ChildItem -LiteralPath $dir -Recurse -Filter *.cat)
+            if ($cat.Count -eq 0 -or @($cat | Where-Object { (Get-AuthenticodeSignature -LiteralPath $_.FullName).Status -ne 'Valid' }).Count) { throw 'chu ky so khong hop le' }
+        }
+        $ma = Get-InfId $dir
+        if ($ma.Count -eq 0) { throw 'khong thay driver trong goi' }
+        [void](New-Item -ItemType Directory -Path $Ra -Force); Move-Item -LiteralPath $dir -Destination (Join-Path $Ra "Intel_$ban") -ErrorAction Stop
+        Log "  + Intel_$ban (Windows 10 va 11)"
+        return $ma
+    } catch { Log "  Khong lay duoc goi Intel: $($_.Exception.Message). Dung Microsoft Catalog." 'Yellow'; return @{} }
+    finally { Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue }
+}
+
+function Confirm-Intel {
+    Write-Host ''; Write-Host "  Intel co goi moi hon Microsoft, yeu cau dong y giay phep: $TrangIntel"
+    return ("$(Read-Host '  C roi Enter = dong y, tai tu Intel      Enter = chi dung ban cua Microsoft')".Trim() -eq 'C')
+}
+
 function Select-Noi {
     # Chon noi luu: USB dang cam hoac Desktop
     $o = @(Get-CimInstance Win32_LogicalDisk -ErrorAction SilentlyContinue | Where-Object { $_.DriveType -eq 2 -and $_.Size } | ForEach-Object { [pscustomobject]@{ Ten = "USB $($_.DeviceID) $($_.VolumeName) (trong $([math]::Round($_.FreeSpace / 1GB, 1)) GB)"; Duong = "$($_.DeviceID)\" } })
@@ -319,18 +367,21 @@ function Select-Noi {
 
 function Main {
     Write-Host ''
-    Log '=== TAO GOI DRIVER WI-FI CHO MAY CHUA CO MANG - May tinh Tuan Duong (ban 3) ===' 'Cyan'
+    Log '=== TAO GOI DRIVER WI-FI CHO MAY CHUA CO MANG - May tinh Tuan Duong (ban 4) ===' 'Cyan'
     $noi = Select-Noi
     $dich = Join-Path $noi 'DriverWifi'
+    $hang = Confirm-Intel
     [void](New-Item -ItemType Directory -Path $Work -Force)
     $ra = Join-Path $Work 'DriverWifi'; [void](New-Item -ItemType Directory -Path $ra -Force)
     try {
+        if ($hang) { $script:San = @(Get-IntelHang (Join-Path $ra 'Chung'))[-1] }
         $k10 = New-Goi 'W10' 19045 'Windows 10' (Join-Path $ra 'Win10')
         $k11 = New-Goi 'W11' 22621 'Windows 11' (Join-Path $ra 'Win11')
-        $goi = @(Get-ChildItem -Path (Join-Path $ra 'Win1*\*') -ErrorAction SilentlyContinue | Where-Object { $_.PSIsContainer })
+        $goi = @(Get-ChildItem -Path (Join-Path $ra 'Win1*\*'), (Join-Path $ra 'Chung\*') -ErrorAction SilentlyContinue | Where-Object { $_.PSIsContainer })
         if ($goi.Count -eq 0) { Log 'Khong tai duoc goi nao. Kiem tra mang roi chay lai.' 'Red'; return }
         $ds = @("Goi driver Wi-Fi - May tinh Tuan Duong - tao ngay $(Get-Date -Format 'dd/MM/yyyy')", 'Cach dung: cam USB vao may chua co mang, bam dup CaiWifi.bat', '', ('{0,-10}{1,-32}{2,-22}{3}' -f 'Hang', 'Chip', 'Windows 10', 'Windows 11'))
         $ds += @($Chip | ForEach-Object { '{0,-10}{1,-32}{2,-22}{3}' -f $_.Hang, $_.Ten, $k10[$_.Ten], $k11[$_.Ten] })
+        $ds += @('', 'Cac goi:') + @($goi | ForEach-Object { '  ' + $_.Parent.Name + '\' + $_.Name })
         [IO.File]::WriteAllText((Join-Path $ra 'CaiWifi.ps1'), ($CaiPs1 -replace "`r?`n", "`r`n"))
         [IO.File]::WriteAllText((Join-Path $ra 'CaiWifi.bat'), ($CaiBat -replace "`r?`n", "`r`n") + "`r`n")
         [IO.File]::WriteAllLines((Join-Path $ra 'DanhSach.txt'), [string[]]$ds)
@@ -339,7 +390,7 @@ function Main {
         $moi = "$dich-moi"; if (Test-Path -LiteralPath $moi) { Remove-Item -LiteralPath $moi -Recurse -Force }
         try {
             Copy-Item -LiteralPath $ra -Destination $moi -Recurse -Force -ErrorAction Stop
-            if (Test-Path -LiteralPath $dich) { foreach ($t in 'Win10', 'Win11', 'CaiWifi.ps1', 'CaiWifi.bat', 'DanhSach.txt', 'NhatKy.txt') { $q = Join-Path $dich $t; if (Test-Path -LiteralPath $q) { Remove-Item -LiteralPath $q -Recurse -Force -ErrorAction Stop } } }
+            if (Test-Path -LiteralPath $dich) { foreach ($t in 'Chung', 'Win10', 'Win11', 'CaiWifi.ps1', 'CaiWifi.bat', 'DanhSach.txt', 'NhatKy.txt') { $q = Join-Path $dich $t; if (Test-Path -LiteralPath $q) { Remove-Item -LiteralPath $q -Recurse -Force -ErrorAction Stop } } }
             else { [void](New-Item -ItemType Directory -Path $dich -ErrorAction Stop) }
             Get-ChildItem -LiteralPath $moi | Move-Item -Destination $dich -ErrorAction Stop
             Remove-Item -LiteralPath $moi -Recurse -Force
@@ -353,7 +404,7 @@ function Main {
     } finally { Remove-Item -LiteralPath $Work -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
-$script:Sot = 0; $script:Nk = New-Object Collections.ArrayList
+$script:Sot = 0; $script:San = @{}; $script:Nk = New-Object Collections.ArrayList
 $Work = Join-Path ([IO.Path]::GetTempPath()) ('gw_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 $Chip = @(Get-Chip)
 if (-not $env:GW_TEST) {
