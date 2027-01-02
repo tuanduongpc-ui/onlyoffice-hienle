@@ -118,12 +118,20 @@ function New-Goi([string]$Os, [int]$Build, [string]$Nhan, [string]$Ra) {
     $tra = {
         param($j)
         $ErrorActionPreference = 'Stop'
-        for ($i = 0; $i -lt 3; $i++) {
-            try { $w = New-Object Net.WebClient; $w.Encoding = [Text.Encoding]::UTF8; $w.Headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0) WindowsPowerShell/5.1'; $w.Headers['Accept-Language'] = 'en-US'; return $w.DownloadString($j.Url) } catch { Start-Sleep -Seconds 2 }
+        # Catalog hay tra trang loi (8DDD0010) hoac trang rong du co ket qua: hoi lai cho chac
+        $rong = 0
+        for ($i = 0; $i -lt 6; $i++) {
+            try {
+                $w = New-Object Net.WebClient; $w.Encoding = [Text.Encoding]::UTF8; $w.Headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0) WindowsPowerShell/5.1'; $w.Headers['Accept-Language'] = 'en-US'
+                $h = $w.DownloadString($j.Url)
+                if ($h -match '<tr[^>]*id="[0-9a-f\-]{36}_R\d+"') { return $h }
+                if ($h -match 'catalogBody_noResultText') { $rong++; if ($rong -ge 2) { return 'KHONG' } }
+            } catch { }
+            Start-Sleep -Seconds (2 + 2 * $i)
         }
         return ''
     }
-    $viec = @(foreach ($c in $Chip) { foreach ($id in $c.Ids) { [pscustomobject]@{ Id = $id.ToUpperInvariant(); Chip = $c; Url = "$Catalog/Search.aspx?q=" + [uri]::EscapeDataString($id + $them); Dong = @(); Vt = 0; Tai = 0; Du = $false } } })
+    $viec = @(foreach ($c in $Chip) { foreach ($id in $c.Ids) { [pscustomobject]@{ Id = $id.ToUpperInvariant(); Chip = $c; Url = "$Catalog/Search.aspx?q=" + [uri]::EscapeDataString($id + $them); Dong = @(); Vt = 0; Tai = 0; Kho = 0; Du = $false } } })
     $mat = 0
     foreach ($x in @(Invoke-Parallel $viec $tra)) { if ($x.Result) { $x.Job.Dong = @(ConvertFrom-Html "$($x.Result)" $Os $Build) } else { $mat++ } }
     if ($mat -eq $viec.Count) { throw 'Khong vao duoc Microsoft Update Catalog. Kiem tra mang roi chay lai.' }
@@ -132,7 +140,7 @@ function New-Goi([string]$Os, [int]$Build, [string]$Nhan, [string]$Ra) {
         $lai = @($viec | Where-Object { $_.Dong.Count -eq 0 }); foreach ($v in $lai) { $v.Url = "$Catalog/Search.aspx?q=" + [uri]::EscapeDataString($v.Id + ' Windows 11') }
         foreach ($x in @(Invoke-Parallel $lai $tra)) { if ($x.Result) { $x.Job.Dong = @(ConvertFrom-Html "$($x.Result)" $Os 26200) } else { $mat++ } }
     }
-    if ($mat) { Log "  $mat ma chip tra cuu bi loi mang, nen chay lai lan nua." 'Yellow' }
+    if ($mat) { $script:Sot += $mat; Log "  Microsoft khong tra loi cho $mat ma chip." 'Yellow' }
     $phu = @{}; $xem = @{}; $dlg = @{}; $n = 0      # phu: ma day du da co; xem: link da xu ly -> danh sach ma
     $nap = {
         param($ma, $v)
@@ -143,18 +151,19 @@ function New-Goi([string]$Os, [int]$Build, [string]$Nhan, [string]$Ra) {
             # Da co ma chung (khong kem SUBSYS) thi nhan moi dong may
             if (-not $v.Du -and ($phu.ContainsKey($v.Id) -or ($v.Chip.Mot -and $phu.Values -contains $v.Id))) { $v.Du = $true }
         }
-        $con = @($viec | Where-Object { -not $_.Du -and $_.Tai -lt $ToiDa -and $_.Vt -lt $_.Dong.Count })
+        $con = @($viec | Where-Object { -not $_.Du -and $_.Kho -lt 3 -and $_.Tai -lt $ToiDa -and $_.Vt -lt $_.Dong.Count })
         if ($con.Count -eq 0) { break }
         $hoi = @($con | ForEach-Object { $_.Dong[$_.Vt].Guid } | Select-Object -Unique | Where-Object { -not $dlg.ContainsKey($_) } | ForEach-Object { [pscustomobject]@{ Guid = $_; Url = "$Catalog/DownloadDialog.aspx" } })
         foreach ($x in @(Invoke-Parallel $hoi {
             param($j)
             $ErrorActionPreference = 'Stop'
-            for ($i = 0; $i -lt 3; $i++) {
+            for ($i = 0; $i -lt 5; $i++) {
                 try { $w = New-Object Net.WebClient; $w.Encoding = [Text.Encoding]::UTF8; $w.Headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0) WindowsPowerShell/5.1'; $w.Headers['Content-Type'] = 'application/x-www-form-urlencoded'
-                    return $w.UploadString($j.Url, 'updateIDs=' + [uri]::EscapeDataString('[{"size":0,"updateID":"' + $j.Guid + '","uidInfo":"' + $j.Guid + '"}]')) } catch { Start-Sleep -Seconds 2 }
+                    $h = $w.UploadString($j.Url, 'updateIDs=' + [uri]::EscapeDataString('[{"size":0,"updateID":"' + $j.Guid + '","uidInfo":"' + $j.Guid + '"}]')); if ($h -match 'files\[\d+\]\.url') { return $h } } catch { }
+                Start-Sleep -Seconds (2 + $i)
             }
             return ''
-        })) { $dlg[$x.Job.Guid] = "$($x.Result)" }
+        })) { $dlg[$x.Job.Guid] = "$($x.Result)"; if (-not $x.Result) { $script:Sot++ } }
         $tai = @{}
         foreach ($v in $con) {
             $h = $dlg[$v.Dong[$v.Vt].Guid]; $m = [regex]::Match("$h", "files\[(\d+)\]\.url\s*=\s*'([^']+\.cab)'")
@@ -190,7 +199,8 @@ function New-Goi([string]$Os, [int]$Build, [string]$Nhan, [string]$Ra) {
         foreach ($v in $con) {
             $v.Vt++
             if (-not $v.Link -or ($v.Chip.Mot -and $phu.Values -contains $v.Id) -or $phu.ContainsKey($v.Id)) { continue }
-            if (@(& $nap $xem[$v.Link] $v).Count -eq 0) { continue }
+            if (@(& $nap $xem[$v.Link] $v).Count -eq 0) { $v.Kho++; continue }      # 3 goi lien tiep khong co gi moi thi thoi
+            $v.Kho = 0
             # Goi nay co dong may moi: luu duoc roi moi ghi nhan cac ma cua no
             $j = @($xong | Where-Object { $_.Job.Url -eq $v.Link })
             if ($j.Count -and (Test-Path -LiteralPath $j[0].Job.Dir)) {
@@ -309,7 +319,7 @@ function Select-Noi {
 
 function Main {
     Write-Host ''
-    Log '=== TAO GOI DRIVER WI-FI CHO MAY CHUA CO MANG - May tinh Tuan Duong ===' 'Cyan'
+    Log '=== TAO GOI DRIVER WI-FI CHO MAY CHUA CO MANG - May tinh Tuan Duong (ban 3) ===' 'Cyan'
     $noi = Select-Noi
     $dich = Join-Path $noi 'DriverWifi'
     [void](New-Item -ItemType Directory -Path $Work -Force)
@@ -336,13 +346,14 @@ function Main {
         } catch { Log "Khong chep duoc: $($_.Exception.Message)" 'Red'; Log 'Giai thich: o dich day, USB bi khoa ghi, hoac file trong goi cu dang mo. Xu ly roi chay lai.' 'Cyan'; return }
         Write-Host ''; $ds | Select-Object -Skip 3 | ForEach-Object { Write-Host "  $_" }
         Write-Host ''; Log "XONG: $($goi.Count) goi, $mb MB, tai $dich" 'Green'
+        if ($script:Sot) { Log "CHU Y: trang Microsoft khong tra loi $($script:Sot) lan, goi co the thieu. Cho vai phut roi chay lai." 'Yellow' }
         Log 'May chua co mang: cam USB, mo thu muc DriverWifi, bam dup CaiWifi.bat.' 'Cyan'
         try { [IO.File]::WriteAllLines((Join-Path $dich 'NhatKy.txt'), [string[]]$script:Nk) } catch {}
         try { Start-Process explorer.exe -ArgumentList "`"$dich`"" } catch {}
     } finally { Remove-Item -LiteralPath $Work -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
-$script:Nk = New-Object Collections.ArrayList
+$script:Sot = 0; $script:Nk = New-Object Collections.ArrayList
 $Work = Join-Path ([IO.Path]::GetTempPath()) ('gw_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 $Chip = @(Get-Chip)
 if (-not $env:GW_TEST) {
