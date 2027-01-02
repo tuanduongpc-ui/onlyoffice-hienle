@@ -103,6 +103,14 @@ function Get-InfId([string]$Dir) {
     return $h
 }
 
+function Get-InfBan([string]$Dir) {
+    foreach ($f in @(Get-ChildItem -LiteralPath $Dir -Recurse -Filter *.inf)) {
+        $t = [IO.File]::ReadAllText($f.FullName); if ($t.IndexOf([char]0) -ge 0) { $t = [Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes($f.FullName)) }
+        $m = [regex]::Match($t, '(?im)^\s*DriverVer\s*=\s*[\d/-]+\s*,\s*([\d.]+)'); if ($m.Success) { return $m.Groups[1].Value }
+    }
+    return 'khong-ro'
+}
+
 function New-Goi([string]$Os, [int]$Build, [string]$Nhan, [string]$Ra) {
     # Lap bo driver cho mot ban Windows. Tra ve ma goc -> so dong may da nhan
     Log "$Nhan : dang tra cuu..." 'Cyan'
@@ -183,14 +191,17 @@ function New-Goi([string]$Os, [int]$Build, [string]$Nhan, [string]$Ra) {
             $v.Vt++
             if (-not $v.Link -or ($v.Chip.Mot -and $phu.Values -contains $v.Id) -or $phu.ContainsKey($v.Id)) { continue }
             if (@(& $nap $xem[$v.Link] $v).Count -eq 0) { continue }
-            # Goi nay co dong may moi: giu lai, ghi nhan moi ma cua no
-            foreach ($k in @($xem[$v.Link].Keys)) { $phu[$k] = $xem[$v.Link][$k] }
+            # Goi nay co dong may moi: luu duoc roi moi ghi nhan cac ma cua no
             $j = @($xong | Where-Object { $_.Job.Url -eq $v.Link })
             if ($j.Count -and (Test-Path -LiteralPath $j[0].Job.Dir)) {
-                $ten = "$($j[0].Job.Hang)_$($j[0].Job.Ver)_$($j[0].Job.So)"
-                [void](New-Item -ItemType Directory -Path $Ra -Force); Move-Item -LiteralPath $j[0].Job.Dir -Destination (Join-Path $Ra $ten)
+                # Catalog co goi ghi phien ban "n/a": lay phien ban trong INF, bo ky tu khong dat ten thu muc duoc
+                $ban = "$($j[0].Job.Ver)"; if ($ban -notmatch '^[\d.]+$') { $ban = Get-InfBan $j[0].Job.Dir }
+                $ten = ("$($j[0].Job.Hang)_${ban}_$($j[0].Job.So)" -replace '[^A-Za-z0-9._-]', '-')
+                try { [void](New-Item -ItemType Directory -Path $Ra -Force -ErrorAction Stop); Move-Item -LiteralPath $j[0].Job.Dir -Destination (Join-Path $Ra $ten) -ErrorAction Stop }
+                catch { Log "  Khong luu duoc $ten : $($_.Exception.Message)" 'Yellow'; $xem[$v.Link] = @{}; continue }
                 Log "  + $ten"
             }
+            foreach ($k in @($xem[$v.Link].Keys)) { $phu[$k] = $xem[$v.Link][$k] }
         }
         foreach ($x in $xong) { Remove-Item -LiteralPath $x.Job.Dir -Recurse -Force -ErrorAction SilentlyContinue }
     }
